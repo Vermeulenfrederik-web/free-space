@@ -32,6 +32,8 @@ Free Space houdt bij wat er op al je schijven, SD-kaarten en projecten staat. Je
 
 ## 2. Het venster
 
+![De startpagina van Free Space](docs/startpagina.png)
+
 - **Links (zijbalk):** al je schijven, in groepen:
   - **Aangesloten:** wat nu aan je Mac hangt, met een groen bolletje. Hier staan de knop voor miniaturen en de uitwerpknop.
   - **Kaarten:** SD- en CF-kaarten die nu in je Mac zitten.
@@ -41,6 +43,8 @@ Free Space houdt bij wat er op al je schijven, SD-kaarten en projecten staat. Je
 - **Rechts:** details van wat je aanklikte: grootte, datum, videogegevens, en op welke andere schijven hetzelfde bestand nog staat.
 - **Bovenaan:** de zoekbalk en de tabbladen **Mappen**, **Projecten** en **Dubbel**.
 - **Startpagina ("Lost in space?"):** een grote zoekbalk, snelknoppen en onderaan de totalen van je catalogus.
+
+![Een schijf geopend: links de schijven, in het midden de mappen, rechts de details](docs/schijf.png)
 
 ## 3. Schijven inlezen
 

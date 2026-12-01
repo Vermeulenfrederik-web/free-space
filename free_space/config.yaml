@@ -2,7 +2,7 @@ name: Free Space
 version: "0.18.0"
 slug: free_space
 description: Catalogus van al je schijven, kaarten en projecten. Bladeren en zoeken, ook als de schijf in de kast ligt.
-url: https://github.com/fredraket/free-space
+url: https://github.com/Vermeulenfrederik-web/free-space
 arch:
   - aarch64
   - amd64
