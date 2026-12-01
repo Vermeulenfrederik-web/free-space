@@ -1,0 +1,16 @@
+# Free Space op een server met Docker.  Starten:  docker compose up -d   (in deze map)
+# Daarna: http://<adres-van-de-server>:8099
+services:
+  free-space:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    container_name: free-space
+    restart: unless-stopped
+    ports:
+      - "8099:8099"
+    volumes:
+      - ./data:/data                      # de catalogus en de miniaturen
+      # Mappen van de server die je wil kunnen indexeren (alleen lezen):
+      # - /volume1/Projecten:/media/Projecten:ro
+      # - /volume1/Archief:/media/Archief:ro

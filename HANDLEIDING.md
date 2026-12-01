@@ -1,0 +1,174 @@
+# Handleiding Free Space
+
+Free Space houdt bij wat er op al je schijven, SD-kaarten en projecten staat. Je zoekt en bladert erdoor, ook als de schijf in de kast ligt. Deze handleiding legt uit wat alles doet.
+
+## Inhoud
+
+1. [Hoe het in elkaar zit](#1-hoe-het-in-elkaar-zit)
+2. [Het venster](#2-het-venster)
+3. [Schijven inlezen](#3-schijven-inlezen)
+4. [SD- en CF-kaarten binnenhalen](#4-sd--en-cf-kaarten-binnenhalen)
+5. [Zoeken en bladeren](#5-zoeken-en-bladeren)
+6. [Projecten](#6-projecten)
+7. [Miniaturen](#7-miniaturen)
+8. [Plaats en opruimen](#8-plaats-en-opruimen)
+9. [Catalogi en werken zonder verbinding](#9-catalogi-en-werken-zonder-verbinding)
+10. [Instellingen](#10-instellingen)
+11. [Veelgestelde vragen](#11-veelgestelde-vragen)
+
+---
+
+## 1. Hoe het in elkaar zit
+
+- **De catalogus** is een lijst van alle mappen en bestanden op je schijven: namen, groottes, datums, en bij video de lengte, resolutie en codec. Free Space kopieert geen bestanden naar de catalogus, alleen die gegevens. Een catalogus van tientallen schijven is daardoor maar enkele honderden MB groot.
+- **Alleen of met een team.** De catalogus kan op drie plaatsen staan:
+  - **Alleen op je Mac**, voor de solo maker. Je hebt geen server nodig.
+  - **Op Home Assistant**, voor thuis of een klein team.
+  - **Op een eigen server met Docker** (Synology, QNAP, Unraid of Linux), voor een team.
+
+  Met Home Assistant of een server werkt iedereen in dezelfde catalogus. Wat een collega inleest, zie jij ook. Wie geen Mac heeft, zoekt mee via de webpagina. Je kan alleen beginnen en later een server toevoegen. Hoe je dat doet, staat in [deel 9](#9-catalogi-en-werken-zonder-verbinding).
+- **De Mac-app** leest schijven en kaarten in, kopieert kaarten naar projecten, maakt miniaturen en toont de catalogus.
+- **De webpagina** toont dezelfde catalogus in elke browser, ook op Windows of een telefoon.
+
+## 2. Het venster
+
+- **Links (zijbalk):** al je schijven, in groepen:
+  - **Aangesloten:** wat nu aan je Mac hangt, met een groen bolletje. Hier staan de knop voor miniaturen en de uitwerpknop.
+  - **Kaarten:** SD- en CF-kaarten die nu in je Mac zitten.
+  - **SSD**, **HDD** en **Intern · Mac**.
+  Bij elke schijf zie je een balk die toont hoe vol ze is.
+- **Midden:** kolommen zoals in de Finder. Klik op een map om erin te gaan.
+- **Rechts:** details van wat je aanklikte: grootte, datum, videogegevens, en op welke andere schijven hetzelfde bestand nog staat.
+- **Bovenaan:** de zoekbalk en de tabbladen **Mappen**, **Projecten** en **Dubbel**.
+- **Startpagina ("Lost in space?"):** een grote zoekbalk, snelknoppen en onderaan de totalen van je catalogus.
+
+## 3. Schijven inlezen
+
+**Automatisch.** Steek een schijf in. De eerste keer vraagt Free Space in welke catalogus ze moet, of het een SSD of HDD is, en of er miniaturen gemaakt moeten worden. Daarna wordt ze elke keer vanzelf ingelezen als je ze insteekt.
+
+**Zelf starten.** Klik in de pagina op **Schijf indexeren** en kies de schijf, of gebruik het menu van Free Space in de menubalk.
+
+**Per schijf instellen** (menubalk, Aangesloten schijven, de schijf):
+- **Automatisch**, **Eerst vragen** of **Nooit** inlezen.
+- **Miniaturen maken na het indexeren** aan of uit.
+
+**Wijzigingen in de Finder volgen.** Kopieer, verwijder of hernoem je iets op een aangesloten schijf, dan leest Free Space ze opnieuw in zodra het anderhalve minuut stil is.
+
+**Je Mac zelf.** In het menu: **Mac nu bijwerken**. Bij **Deze Mac** kies je de naam van je Mac en in welke catalogus ze bijgehouden wordt. Je kan ook kiezen om je Mac één keer per dag bij te werken, als hij aan de lader hangt.
+
+**Uitwerpen.** Klik op het uitwerpteken naast de schijf in de zijbalk. Gebruikt een programma de schijf nog, dan zegt Free Space dat.
+
+## 4. SD- en CF-kaarten binnenhalen
+
+Steek een kaart in en Free Space toont ze meteen, in kolommen per map en met een lijn tussen elke opnamedag.
+
+**Wat je ziet bij elk bestand**
+- **Bolletje:** groen = staat al op een HDD, blauw = staat op een SSD of je Mac, rood = staat nog nergens anders.
+- **Sterren** die je in de camera gaf, zoals Lightroom ze leest (Canon, Sony, Nikon). Een **slotje** als het bestand in de camera beveiligd is.
+- **Hoe vol de kaart is**, in de zijbalk.
+
+**Filteren** (bovenaan bij de kaart)
+- **Nog niet gebackupt:** toont alleen bestanden die nog nergens anders staan.
+- **Alles, ★1+, ★2+ … ★5, Beveiligd:** filter op de sterren uit de camera.
+
+**Selecteren**
+- Klik, **Shift**-klik voor een reeks, **Cmd**-klik voor losse bestanden.
+- **Cmd+A** selecteert alle bestanden die het filter toont.
+- **Spatiebalk:** grote voorvertoning zoals in de Finder. Blader met de pijltjes.
+
+**Kopiëren** (knoppen rechts, of rechtsklik)
+- **Nieuw project…:** maakt een projectmap met de datum van de opnames (bv. `260927_Klant`) en je eigen mapindeling, en kopieert de bestanden in de juiste map.
+- **Toevoegen aan bestaand project…:** kies een project uit de catalogus.
+- **Plaats kiezen…:** kopieer naar een map naar keuze.
+- Eigen bestemmingen, zoals "Vakantiefoto's", met een submap per opnamedag.
+
+**Veilig kopiëren**
+- Elk bestand wordt gecontroleerd met een controlegetal (MD5). Pas als dat klopt, krijgt het zijn echte naam.
+- Er komt een **MHL-rapport** in de projectmap, met de controlegetallen van alle bestanden.
+- Bestanden die er al staan, worden overgeslagen. Bij een andere versie met dezelfde naam komt er een extra map, zodat er nooit iets overschreven wordt.
+- RED-mappen (`.RDC`) blijven heel.
+- Een venster toont de voortgang. Meteen na het kopiëren krijgen de bestanden op de kaart hun bolletje.
+
+**Na het uitwerpen** verdwijnt de kaart uit Free Space. Je ziet dus nooit bestanden van een kaart die er niet in zit. De sterren en miniaturen blijven bewaard bij de kopieën.
+
+## 5. Zoeken en bladeren
+
+- **Zoeken** in alle schijven tegelijk, op naam van bestand of map. Typ meerdere woorden om verder te verfijnen.
+- **Bladeren** in kolommen. Sleep de lijn tussen twee kolommen om ze breder te maken. Dubbelklik op de lijn om ze passend te maken.
+- **Rechts** zie je bij een bestand op welke andere schijven het nog staat (zelfde naam en grootte).
+- **Toon wat al gebackupt is** (bij een SSD of je Mac): toont met een bolletje of een bestand ook op een HDD staat.
+- **Rechtsklik** op een bestand of map: Toon in Finder, Kopiëren, Naam wijzigen (alleen als de schijf aangesloten is).
+
+## 6. Projecten
+
+Free Space herkent projectmappen aan de datum vooraan (bv. `260927_Klant`).
+
+- **Tabblad Projecten:** alle projecten, gesorteerd op projectdatum (nieuwste bovenaan), laatst gewijzigd, grootte of naam.
+- **Rechts bij een project:**
+  - **Tijdlijn:** wanneer het project op welke schijf verscheen, verhuisde of verdween.
+  - **Bewaren:** onbeperkt, of 3 maanden tot 5 jaar.
+  - **Favoriet** (ster) en **tags**, zoals "klant" of "familie". Filter op tags bovenaan de lijst.
+- **Verwijderd:** projecten die van al je schijven verdwenen zijn, met de datum. Na een jaar worden ze vergeten.
+- **Mapindeling** voor nieuwe projecten stel je in via het menu **Mapstructuren voor projecten…**, apart voor video en foto.
+- **Hernoem je een projectmap** via rechtsklik in Free Space, dan gaan de bewaartermijn, favoriet en tags mee.
+
+## 7. Miniaturen
+
+- Free Space maakt op je Mac een kleine afbeelding van elke foto en video.
+- Het werkt voor alles wat de Finder kan tonen: JPG, HEIC, RAW (CR2, CR3, ARW, NEF, DNG …), MP4, MOV, ProRes, H.265, MXF, PSD. BRAW en R3D werken als de software van Blackmagic of RED op je Mac staat.
+- Bij video neemt Free Space een beeld op 10 procent van de clip, zodat je geen zwarte beelden krijgt.
+- **Starten:** het groene knopje naast een aangesloten schijf, of **Miniaturen maken** rechts. Het knopje toont hoe ver het is. Een grijs vinkje betekent dat alles klaar is.
+- Alleen bestanden zonder miniatuur worden gemaakt, dus een tweede keer gaat snel.
+- Miniaturen zijn klein (ongeveer 15 KB) en gaan naar de catalogus, zodat collega's ze ook zien.
+
+## 8. Plaats en opruimen
+
+Op de startpagina:
+- **Waar past een project?** Al je SSD's, met de meeste vrije plaats bovenaan.
+- **Bijna vol:** schijven die voor meer dan 90 procent vol zijn.
+- **Wat staat er dubbel?** Bestanden die op meerdere schijven staan, per schijf te bekijken.
+- **Lang niet gezien:** schijven die al meer dan 3 maanden niet ingelezen zijn.
+- **Mag weg:** projecten waarvan de bewaartermijn voorbij is, met hun grootte en de schijven waar ze op staan. Free Space wist zelf nooit iets.
+
+## 9. Catalogi en werken zonder verbinding
+
+**Catalogus toevoegen** (menu Catalogus):
+- **Op deze Mac:** alleen voor jou, geen server nodig.
+- **Op een server of Home Assistant:** vul het adres in, bv. `http://homeassistant.local:8099`.
+
+Je kan meerdere catalogi hebben, bv. Thuis en Werk, en bovenaan in het venster wisselen.
+
+**Op deze Mac werken, ook zonder verbinding** (Catalogus, Huidige catalogus bewerken):
+- Free Space houdt een kopie van de catalogus op je Mac bij en werkt daarmee, ook onderweg.
+- Wat je wijzigt (inlezen, tags, bewaartermijn …), gaat in een wachtrij. Zodra de server of Home Assistant weer bereikbaar is, geeft Free Space het door en haalt het de wijzigingen van collega's op.
+- De statusregel toont hoeveel wijzigingen er nog wachten.
+
+**Aan welke Mac hangt een schijf?** In de browser zie je bij een schijf een groen bolletje met "aan MacBook Jan" als ze nu aan een Mac met Free Space hangt.
+
+## 10. Instellingen
+
+In het menu van Free Space (menubalk):
+- **Kaarten automatisch inlezen** en **Schijven automatisch inlezen** aan of uit.
+- **Deze Mac:** naam en catalogus.
+- **Mapstructuren voor projecten.**
+- **Eigen bestemmingen** voor het kopiëren van kaarten.
+- Per aangesloten schijf: automatisch inlezen en miniaturen.
+
+## 11. Veelgestelde vragen
+
+**Wijzigt Free Space iets op mijn schijven?**
+Nee. Inlezen en miniaturen maken lezen alleen. Free Space schrijft alleen als jij kopieert, een map hernoemt of een projectmap laat maken.
+
+**Hoe lang duurt inlezen?**
+Een SSD of HDD met 100.000 bestanden: meestal een paar minuten. Videogegevens lezen kost het meeste tijd.
+
+**Waar staat mijn catalogus?**
+- Alleen op je Mac: in `~/Library/Application Support/Schijfcatalogus/`.
+- Home Assistant: in de datamap van de add-on, met een reservekopie in de map share na elke indexering.
+- Docker: in de map `data` naast `docker-compose.yml`.
+
+**Werkt het op Windows?**
+Ja, via de webpagina. Start `FreeSpace.exe` en lees schijven in via de browser (Chrome of Edge). Kaarten binnenhalen met controlegetallen en miniaturen van RAW-bestanden kunnen voorlopig alleen met de Mac-app.
+
+**Is het gratis?**
+Ja. Free Space is vrije software onder de GPL-3.0.

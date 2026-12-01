@@ -1,0 +1,593 @@
+// Free Space - catalogus van schijven, kaarten en projecten
+// Copyright (C) 2026 Fred Raket
+// Vrije software onder de GNU GPL v3.0 of later, zie LICENSE.
+
+import AppKit
+
+let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "0.1"
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    var main: MainWindowController!
+    private var statusItem: NSStatusItem?
+    private let catalogMenu = NSMenu(title: "Catalogus")
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+        buildMainMenu()
+        OwnServer.shared.startAll()
+        main = MainWindowController()
+        main.showWindow(nil)
+        buildStatusItem()
+        NSApp.activate(ignoringOtherApps: true)
+
+        if !LocalServer.pythonWorks() {
+            let a = NSAlert()
+            a.messageText = "Python ontbreekt"
+            a.informativeText = "Om je catalogus ook zonder verbinding te openen heeft de app Python nodig. Installeer de Command Line Tools: open Terminal en typ  xcode-select --install"
+            a.runModal()
+        }
+        main.connect()
+        SyncManager.shared.startTimer()
+        Jobs.shared.start()
+        NotificationCenter.default.addObserver(forName: .jobsChanged, object: nil, queue: .main) { [weak self] _ in
+            self?.updateStatusItem()
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow()
+        return true
+    }
+
+    func applicationWillTerminate(_ note: Notification) {
+        LocalServer.shared.stop()
+        OwnServer.shared.stopAll()
+        ProxyServer.shared.stop()
+    }
+
+    @objc func showWindow() {
+        main.showWindow(nil)
+        main.window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // MARK: menubalk bovenaan (icoontje)
+
+    private func buildStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let img = NSImage(systemSymbolName: "externaldrive", accessibilityDescription: "Free Space") {
+            img.isTemplate = true
+            item.button?.image = img
+        } else {
+            item.button?.title = "SC"
+        }
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        statusItem = item
+    }
+
+    func updateStatusItem() {
+        let jobs = Jobs.shared
+        let copying = !Offload.shared.status.isEmpty
+        let busy = !SyncManager.shared.busy.isEmpty || jobs.running || !jobs.cardStatus.isEmpty || copying
+        let name = jobs.running ? "externaldrive.badge.timemachine" : busy ? "arrow.triangle.2.circlepath"
+            : jobs.readyToEject.isEmpty ? "externaldrive" : "externaldrive.badge.checkmark"
+        let img = NSImage(systemSymbolName: name, accessibilityDescription: "Free Space")
+            ?? NSImage(systemSymbolName: "externaldrive", accessibilityDescription: "Free Space")
+        img?.isTemplate = true
+        statusItem?.button?.image = img
+        statusItem?.button?.imagePosition = .imageLeading
+        if jobs.running, let p = jobs.percent { statusItem?.button?.title = " \(p)%" }
+        else if jobs.running { statusItem?.button?.title = " …" }
+        else { statusItem?.button?.title = "" }
+        if !jobs.running && !jobs.cardStatus.isEmpty { statusItem?.button?.title = " kaart" }
+        if copying { statusItem?.button?.title = " kopiëren" }
+        statusItem?.button?.toolTip = jobs.status.isEmpty ? (jobs.cardStatus.isEmpty ? "Free Space" : jobs.cardStatus) : jobs.status
+    }
+
+    /// Menu's opbouwen op het moment dat ze opengaan, zodat ze altijd kloppen.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        if menu === catalogMenu {
+            fillCatalogMenu(menu, withShortcuts: true)
+            return
+        }
+        // menubalk-icoontje
+        let jobs = Jobs.shared
+        menu.addItem(withTitle: "Free Space openen", action: #selector(showWindow), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        for st in [jobs.cardStatus, Offload.shared.status] where !st.isEmpty {
+            let it = NSMenuItem(title: st, action: nil, keyEquivalent: "")
+            it.isEnabled = false
+            menu.addItem(it)
+        }
+        if !Offload.shared.status.isEmpty {
+            menu.addItem(withTitle: "Kopiëren stoppen", action: #selector(stopJob), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+        }
+        if jobs.running || !jobs.status.isEmpty {
+            let it = NSMenuItem(title: jobs.status.isEmpty ? "Bezig…" : jobs.status, action: nil, keyEquivalent: "")
+            it.isEnabled = false
+            menu.addItem(it)
+            if jobs.running { menu.addItem(withTitle: "Stop", action: #selector(stopJob), keyEquivalent: "").target = self }
+            menu.addItem(.separator())
+        }
+        for name in jobs.readyToEject.keys.sorted() {
+            let it = NSMenuItem(title: "\(name) is klaar: uitwerpen", action: #selector(ejectDisk(_:)), keyEquivalent: "")
+            it.target = self
+            it.representedObject = name
+            menu.addItem(it)
+        }
+        if !jobs.readyToEject.isEmpty { menu.addItem(.separator()) }
+        let pending = jobs.pendingCount()
+        if pending > 0 {
+            let it = NSMenuItem(title: "\(pending) \(pending == 1 ? "wijziging wacht" : "wijzigingen wachten") op Home Assistant: nu doorgeven", action: #selector(sendPending), keyEquivalent: "")
+            it.target = self
+            menu.addItem(it)
+            menu.addItem(.separator())
+        }
+        // aangesloten schijven
+        let disks = Jobs.mountedDisks()
+        if !disks.isEmpty {
+            let head = NSMenuItem(title: "Aangesloten schijven", action: nil, keyEquivalent: "")
+            head.isEnabled = false
+            menu.addItem(head)
+            for u in disks {
+                let name = Jobs.volumeName(u)
+                let item = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+                let sub = NSMenu()
+                let now = NSMenuItem(title: "Nu indexeren", action: #selector(indexDiskNow(_:)), keyEquivalent: "")
+                now.target = self
+                now.representedObject = u
+                sub.addItem(now)
+                sub.addItem(.separator())
+                let mode = Prefs.disk(name)?.mode ?? "auto"
+                for (m, title) in [("auto", "Automatisch indexeren bij insteken"), ("ask", "Eerst vragen"), ("never", "Nooit indexeren")] {
+                    let it = NSMenuItem(title: title, action: #selector(setDiskMode(_:)), keyEquivalent: "")
+                    it.target = self
+                    it.representedObject = [name, m]
+                    it.state = mode == m ? .on : .off
+                    sub.addItem(it)
+                }
+                sub.addItem(.separator())
+                let tj = ThumbJobs.shared
+                if let p = tj.running[name] {
+                    let st = NSMenuItem(title: "Miniaturen: \(p)%", action: nil, keyEquivalent: "")
+                    st.isEnabled = false
+                    sub.addItem(st)
+                    let stop = NSMenuItem(title: "Miniaturen stoppen", action: #selector(thumbsStop(_:)), keyEquivalent: "")
+                    stop.target = self
+                    stop.representedObject = name
+                    sub.addItem(stop)
+                } else {
+                    let go = NSMenuItem(title: "Nu miniaturen maken", action: #selector(thumbsNow(_:)), keyEquivalent: "")
+                    go.target = self
+                    go.representedObject = name
+                    sub.addItem(go)
+                }
+                let auto = NSMenuItem(title: "Miniaturen maken na het indexeren", action: #selector(thumbsToggle(_:)), keyEquivalent: "")
+                auto.target = self
+                auto.representedObject = name
+                auto.state = Prefs.disk(name)?.thumbs == true ? .on : .off
+                sub.addItem(auto)
+                item.title = tj.running[name].map { "\(name) · miniaturen \($0)%" } ?? name
+                item.submenu = sub
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
+        let cards = Jobs.mountedCards()
+        if !cards.isEmpty {
+            let head = NSMenuItem(title: "Aangesloten kaarten", action: nil, keyEquivalent: "")
+            head.isEnabled = false
+            menu.addItem(head)
+            for u in cards {
+                let it = NSMenuItem(title: "\(Jobs.volumeName(u)): controleren", action: #selector(checkCardNow(_:)), keyEquivalent: "")
+                it.target = self
+                it.representedObject = u
+                menu.addItem(it)
+            }
+            menu.addItem(.separator())
+        }
+        let ac = NSMenuItem(title: "Kaarten automatisch controleren", action: #selector(toggleCard), keyEquivalent: "")
+        ac.target = self
+        ac.state = Prefs.autoCard ? .on : .off
+        menu.addItem(ac)
+        let auto = NSMenuItem(title: "Schijven automatisch indexeren", action: #selector(toggleAuto), keyEquivalent: "")
+        auto.target = self
+        auto.state = Prefs.autoIndex ? .on : .off
+        menu.addItem(auto)
+        let daily = NSMenuItem(title: "Mac dagelijks bijwerken", action: #selector(toggleDaily), keyEquivalent: "")
+        daily.target = self
+        daily.state = Prefs.macDaily ? .on : .off
+        menu.addItem(daily)
+        menu.addItem(withTitle: "Mac nu bijwerken", action: #selector(macNow), keyEquivalent: "").target = self
+        // deze Mac: naam en in welke catalogus ze bijgehouden wordt
+        let macItem = NSMenuItem(title: "Deze Mac: \(Prefs.macName ?? "naam nog niet gekozen")", action: nil, keyEquivalent: "")
+        let macSub = NSMenu()
+        macSub.addItem(withTitle: "Naam kiezen…", action: #selector(chooseMacName), keyEquivalent: "").target = self
+        macSub.addItem(.separator())
+        let h = NSMenuItem(title: "Bijhouden in catalogus", action: nil, keyEquivalent: "")
+        h.isEnabled = false
+        macSub.addItem(h)
+        for c in CatalogStore.shared.catalogs {
+            let it = NSMenuItem(title: c.name, action: #selector(setMacCatalog(_:)), keyEquivalent: "")
+            it.target = self
+            it.representedObject = c.id
+            it.state = Prefs.macCatalogID == c.id ? .on : .off
+            macSub.addItem(it)
+        }
+        macItem.submenu = macSub
+        menu.addItem(macItem)
+        menu.addItem(withTitle: "Mapstructuren voor projecten…", action: #selector(editTemplates), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        fillCatalogMenu(menu, withShortcuts: false)
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Stoppen", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+    }
+
+    private func fillCatalogMenu(_ menu: NSMenu, withShortcuts: Bool) {
+        let store = CatalogStore.shared
+        for (i, c) in store.catalogs.enumerated() {
+            let it = NSMenuItem(title: c.name, action: #selector(selectCatalog(_:)), keyEquivalent: withShortcuts && i < 9 ? String(i + 1) : "")
+            it.target = self
+            it.representedObject = c.id
+            it.state = c.id == store.selectedID ? .on : .off
+            let st = SyncManager.shared.status(c)
+            if !st.isEmpty { it.toolTip = st }
+            menu.addItem(it)
+        }
+        menu.addItem(.separator())
+        if let c = store.selected, c.keepLocal {
+            menu.addItem(withTitle: "\(c.name) nu doorgeven en bijwerken", action: #selector(syncNow), keyEquivalent: withShortcuts ? "s" : "").target = self
+        }
+        if withShortcuts {
+            menu.addItem(withTitle: "Opnieuw verbinden", action: #selector(reconnect), keyEquivalent: "r").target = self
+            menu.addItem(.separator())
+            menu.addItem(withTitle: "Catalogus toevoegen…", action: #selector(addCatalog), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Huidige catalogus bewerken…", action: #selector(editCatalog), keyEquivalent: "").target = self
+            menu.addItem(withTitle: "Huidige catalogus verwijderen…", action: #selector(removeCatalog), keyEquivalent: "").target = self
+            menu.addItem(.separator())
+            let dm = NSMenuItem(title: "Eigen bestemmingen", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            let show = NSMenuItem(title: "Eigen bestemmingen tonen", action: #selector(toggleDest), keyEquivalent: "")
+            show.target = self
+            show.state = Prefs.showDest ? .on : .off
+            sub.addItem(show)
+            sub.addItem(.separator())
+            for d in Prefs.dests {
+                let cat = store.catalogs.first { $0.id == d.catalogID }?.name ?? "?"
+                let it = NSMenuItem(title: "\(d.name) (\(cat)): verwijderen", action: #selector(removeDest(_:)), keyEquivalent: "")
+                it.target = self
+                it.representedObject = d.id
+                it.toolTip = d.path
+                sub.addItem(it)
+            }
+            sub.addItem(.separator())
+            sub.addItem(withTitle: "Bestemming toevoegen…", action: #selector(addDest), keyEquivalent: "").target = self
+            dm.submenu = sub
+            menu.addItem(dm)
+        }
+    }
+
+    @objc private func selectCatalog(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        showWindow()
+        main.select(id)
+    }
+
+    @objc private func syncNow() { main.syncNow() }
+    @objc private func stopJob() { Jobs.shared.cancel() }
+    @objc private func sendPending() { Jobs.shared.sendPending() }
+    @objc private func macNow() { Jobs.shared.indexMac(manual: true) }
+    @objc private func toggleAuto() { Prefs.autoIndex.toggle(); DiskWatcher.shared.refresh() }
+    @objc private func toggleCard() { Prefs.autoCard.toggle() }
+    @objc private func toggleDest() { Prefs.showDest.toggle(); main.pushMounted() }
+    @objc private func removeDest(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        Prefs.dests.removeAll { $0.id == id }
+        main.pushMounted()
+    }
+    /// Eigen bestemming toevoegen: naam + map kiezen. Ze hoort bij de catalogus die nu open staat.
+    @objc private func addDest() {
+        let a = NSAlert()
+        a.messageText = "Eigen bestemming toevoegen"
+        a.informativeText = "Bijvoorbeeld Vakantiefoto's. Ze verschijnt alleen bij de catalogus \(CatalogStore.shared.selected?.name ?? ""). Daarna kies je de map."
+        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        f.placeholderString = "Naam, bv. Vakantiefoto's"
+        a.accessoryView = f
+        a.addButton(withTitle: "Map kiezen…")
+        a.addButton(withTitle: "Annuleren")
+        a.window.initialFirstResponder = f
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        let name = f.stringValue.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.canCreateDirectories = true
+        p.prompt = "Kies"
+        p.message = "Kies de map voor \(name)"
+        guard p.runModal() == .OK, let url = p.url else { return }
+        Prefs.dests.append(Dest(id: UUID().uuidString, name: name, path: url.path, catalogID: CatalogStore.shared.selectedID))
+        main.pushMounted()
+    }
+    @objc private func checkCardNow(_ sender: NSMenuItem) {
+        if let u = sender.representedObject as? URL { Jobs.shared.checkCard(u) }
+    }
+    @objc private func toggleDaily() { Prefs.macDaily.toggle() }
+    @objc private func ejectDisk(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? String { Jobs.shared.eject(n) }
+    }
+    @objc private func indexDiskNow(_ sender: NSMenuItem) {
+        if let u = sender.representedObject as? URL { Jobs.shared.volume(u, manual: true) }
+    }
+    @objc private func setDiskMode(_ sender: NSMenuItem) {
+        guard let a = sender.representedObject as? [String], a.count == 2 else { return }
+        let cid = Prefs.disk(a[0])?.catalogID ?? ""          // catalogus nog niet gekend: wordt bij indexeren opgezocht
+        Prefs.setDisk(a[0], DiskPref(catalogID: cid, mode: a[1], thumbs: Prefs.disk(a[0])?.thumbs))
+        DiskWatcher.shared.refresh()
+    }
+    @objc private func setMacCatalog(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? String { Prefs.macCatalogID = id }
+    }
+
+    /// Naam van deze Mac kiezen uit de Macs die al in de catalogus staan (zo komt dezelfde Mac er niet twee keer in).
+    @objc private func chooseMacName() {
+        var names: [String] = []
+        let id = Prefs.macCatalogID ?? CatalogStore.shared.selectedID
+        if let c = CatalogStore.shared.catalogs.first(where: { $0.id == id }) {
+            let base = c.baseURL.flatMap { API.reachable($0) ? $0 : nil } ?? LocalServer.shared.url(for: c.id)
+            if let b = base, let r = try? API.get(b, "api/disks"), let list = r["list"] as? [[String: Any]] {
+                names = list.filter { ($0["kind"] as? String) == "intern" }.compactMap { $0["name"] as? String }
+            }
+        }
+        let other = "Andere naam…"
+        let pop = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 260, height: 26), pullsDown: false)
+        pop.addItems(withTitles: names + [other])
+        if let cur = Prefs.macName, let i = names.firstIndex(of: cur) { pop.selectItem(at: i) }
+        let a = NSAlert()
+        a.messageText = "Naam van deze Mac"
+        a.informativeText = names.isEmpty ? "Er staat nog geen Mac in de catalogus. Kies een naam." :
+            "Kies de naam waarmee deze Mac al in de catalogus staat, zodat ze er niet twee keer in komt."
+        a.accessoryView = pop
+        a.addButton(withTitle: "OK")
+        a.addButton(withTitle: "Annuleren")
+        NSApp.activate(ignoringOtherApps: true)
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        var name = pop.titleOfSelectedItem ?? ""
+        if name == other || names.isEmpty {
+            let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+            f.stringValue = Prefs.macName ?? Host.current().localizedName ?? ""
+            let b = NSAlert()
+            b.messageText = "Nieuwe naam voor deze Mac"
+            b.accessoryView = f
+            b.addButton(withTitle: "OK")
+            b.addButton(withTitle: "Annuleren")
+            guard b.runModal() == .alertFirstButtonReturn else { return }
+            name = f.stringValue.trimmingCharacters(in: .whitespaces)
+        }
+        if !name.isEmpty { Prefs.macName = name; main.pushMounted() }
+    }
+
+    /// Mappen die in een nieuw project gemaakt worden, per soort.
+    @objc private func editTemplates() {
+        let t = Prefs.templates
+        func field(_ s: String, _ w: CGFloat) -> NSTextField {
+            let f = NSTextField(frame: NSRect(x: 0, y: 0, width: w, height: 24))
+            f.stringValue = s
+            return f
+        }
+        let vf = field((t["video"]?.folders ?? []).joined(separator: ", "), 380), vm = field(t["video"]?.media ?? "", 380)
+        let ff = field((t["foto"]?.folders ?? []).joined(separator: ", "), 380), fm = field(t["foto"]?.media ?? "", 380)
+        let grid = NSGridView(views: [[NSTextField(labelWithString: "Video: mappen"), vf],
+                                      [NSTextField(labelWithString: "Video: bestanden in"), vm],
+                                      [NSTextField(labelWithString: "Foto: mappen"), ff],
+                                      [NSTextField(labelWithString: "Foto: bestanden in"), fm]])
+        grid.rowSpacing = 8
+        grid.column(at: 0).xPlacement = .trailing
+        grid.frame = NSRect(x: 0, y: 0, width: 540, height: 130)
+        let a = NSAlert()
+        a.messageText = "Mapstructuren voor projecten"
+        a.informativeText = "Mappen gescheiden door komma's. Een submap maak je met een schuine streep, bv. 02_MEDIA/VIDEO. Bij \"bestanden in\" staat de map waar de bestanden van de kaart in komen; leeg = bovenaan in het project. Bij Los worden geen mappen gemaakt."
+        a.accessoryView = grid
+        a.addButton(withTitle: "Bewaren")
+        a.addButton(withTitle: "Annuleren")
+        a.addButton(withTitle: "Standaard terugzetten")
+        NSApp.activate(ignoringOtherApps: true)
+        let r = a.runModal()
+        let split = { (s: String) in s.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+        if r == .alertFirstButtonReturn {
+            Prefs.setTemplate("video", folders: split(vf.stringValue), media: vm.stringValue.trimmingCharacters(in: .whitespaces))
+            Prefs.setTemplate("foto", folders: split(ff.stringValue), media: fm.stringValue.trimmingCharacters(in: .whitespaces))
+        } else if r == .alertThirdButtonReturn {
+            Prefs.setTemplate("video", folders: nil, media: "")
+            Prefs.setTemplate("foto", folders: nil, media: "")
+        }
+    }
+
+    @objc private func thumbsNow(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? String { ThumbJobs.shared.start(n) }
+    }
+    @objc private func thumbsStop(_ sender: NSMenuItem) {
+        if let n = sender.representedObject as? String { ThumbJobs.shared.stop(n) }
+    }
+    @objc private func thumbsToggle(_ sender: NSMenuItem) {
+        guard let n = sender.representedObject as? String else { return }
+        var p = Prefs.disk(n) ?? DiskPref(catalogID: "", mode: "auto")
+        p.thumbs = !(p.thumbs ?? false)
+        Prefs.setDisk(n, p)
+    }
+    @objc private func reconnect() { main.reconnect() }
+    @objc private func focusSearch() { main.focusSearch() }
+
+    // MARK: catalogi beheren
+
+    @objc private func addCatalog() {
+        let store = CatalogStore.shared
+        let q = NSAlert()
+        q.messageText = "Catalogus toevoegen"
+        q.informativeText = "Waar komt de catalogus te staan?\n\nOp deze Mac: alleen voor jou, er is geen Home Assistant of server nodig.\nOp een server of Home Assistant: om samen te gebruiken, ook vanaf andere computers."
+        q.addButton(withTitle: "Op deze Mac")
+        q.addButton(withTitle: "Op een server of Home Assistant")
+        q.addButton(withTitle: "Annuleren")
+        NSApp.activate(ignoringOtherApps: true)
+        let r = q.runModal()
+        if r == .alertThirdButtonReturn { return }
+        if r == .alertFirstButtonReturn {
+            let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+            f.placeholderString = "bv. Mijn schijven"
+            let a = NSAlert()
+            a.messageText = "Naam van de catalogus"
+            a.accessoryView = f
+            a.addButton(withTitle: "Maken")
+            a.addButton(withTitle: "Annuleren")
+            a.window.initialFirstResponder = f
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+            let name = f.stringValue.trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { return }
+            let c = Catalog(id: UUID().uuidString, name: name, url: "", keepLocal: false, localPort: store.newPort(), localOnly: true)
+            store.update(c)
+            main.select(c.id)
+            if Prefs.macCatalogID == nil { Prefs.macCatalogID = c.id }
+            return
+        }
+        let c = Catalog(id: UUID().uuidString, name: "", url: "http://", keepLocal: false, localPort: store.newPort())
+        if let edited = CatalogEditor.run(c, title: "Catalogus toevoegen") {
+            store.update(edited)
+            main.select(edited.id)
+            if edited.keepLocal { SyncManager.shared.sync(edited) }
+        }
+    }
+
+    @objc private func editCatalog() {
+        let store = CatalogStore.shared
+        if let c = store.selected, c.isLocalOnly {
+            // alleen de naam kan wijzigen
+            let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+            f.stringValue = c.name
+            let a = NSAlert()
+            a.messageText = "\(c.name) bewerken"
+            a.informativeText = "Deze catalogus staat alleen op deze Mac."
+            a.accessoryView = f
+            a.addButton(withTitle: "Bewaren")
+            a.addButton(withTitle: "Annuleren")
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+            var e = c
+            e.name = f.stringValue.trimmingCharacters(in: .whitespaces)
+            if !e.name.isEmpty { store.update(e); main.select(e.id) }
+            return
+        }
+        guard let c = store.selected, let edited = CatalogEditor.run(c, title: "\(c.name) bewerken") else { return }
+        if !edited.keepLocal && c.keepLocal {
+            // kopie niet meer bewaren: weghalen van deze Mac
+            LocalServer.shared.stop()
+            try? FileManager.default.removeItem(at: store.folder(for: c.id))
+            store.setEtag(c.id, nil)
+        }
+        store.update(edited)
+        main.rebuildPopup()
+        main.connect()
+        if edited.keepLocal { SyncManager.shared.sync(edited) }
+    }
+
+    @objc private func removeCatalog() {
+        let store = CatalogStore.shared
+        guard let c = store.selected else { return }
+        let a = NSAlert()
+        a.messageText = "\(c.name) verwijderen uit de app?"
+        a.informativeText = c.isLocalOnly
+            ? "Deze catalogus staat alleen op deze Mac. Alles wat erin staat wordt definitief gewist. Je schijven zelf blijven onaangeroerd."
+            : "De catalogus op Home Assistant blijft gewoon bestaan. Alleen de verbinding en de kopie op deze Mac worden weggehaald."
+        a.addButton(withTitle: "Verwijderen")
+        a.addButton(withTitle: "Annuleren")
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        LocalServer.shared.stop()
+        OwnServer.shared.stop(c.id)
+        store.remove(id: c.id)
+        main.rebuildPopup()
+        main.connect()
+    }
+
+    // MARK: menu bovenaan het scherm
+
+    private func buildMainMenu() {
+        let bar = NSMenu()
+        func sub(_ title: String) -> NSMenu {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let m = NSMenu(title: title)
+            item.submenu = m
+            bar.addItem(item)
+            return m
+        }
+        let app = sub("Free Space")
+        app.addItem(withTitle: "Over Free Space", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Verberg Free Space", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Stop Free Space", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
+        let edit = sub("Wijzig")
+        edit.addItem(withTitle: "Herstel", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Opnieuw", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Knip", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Kopieer", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Plak", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Selecteer alles", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Zoeken", action: #selector(focusSearch), keyEquivalent: "f").target = self
+
+        let cat = NSMenuItem(title: "Catalogus", action: nil, keyEquivalent: "")
+        catalogMenu.delegate = self
+        cat.submenu = catalogMenu
+        bar.addItem(cat)
+
+        let win = sub("Venster")
+        win.addItem(withTitle: "Minimaliseer", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        win.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+        win.addItem(withTitle: "Free Space", action: #selector(showWindow), keyEquivalent: "0").target = self
+        NSApp.windowsMenu = win
+
+        NSApp.mainMenu = bar
+    }
+}
+
+/// Klein venstertje om een catalogus toe te voegen of te bewerken.
+enum CatalogEditor {
+    static func run(_ c: Catalog, title: String) -> Catalog? {
+        let name = NSTextField(string: c.name)
+        name.placeholderString = "bv. Thuis"
+        let url = NSTextField(string: c.url)
+        url.placeholderString = "http://homeassistant.local:8099"
+        let keep = NSButton(checkboxWithTitle: "Op deze Mac werken, ook zonder verbinding (wijzigingen worden later doorgegeven)", target: nil, action: nil)
+        keep.state = c.keepLocal ? .on : .off
+        for f in [name, url] { f.frame.size.width = 340 }
+        let grid = NSGridView(views: [
+            [NSTextField(labelWithString: "Naam"), name],
+            [NSTextField(labelWithString: "Adres"), url],
+            [NSGridCell.emptyContentView, keep],
+        ])
+        grid.rowSpacing = 8
+        grid.column(at: 0).xPlacement = .trailing
+        grid.frame = NSRect(x: 0, y: 0, width: 470, height: 90)
+        name.widthAnchor.constraint(equalToConstant: 340).isActive = true
+
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = "Het adres is dat van de add-on op Home Assistant, met poort 8099."
+        a.accessoryView = grid
+        a.addButton(withTitle: "Bewaren")
+        a.addButton(withTitle: "Annuleren")
+        a.window.initialFirstResponder = name
+        guard a.runModal() == .alertFirstButtonReturn else { return nil }
+        var out = c
+        out.name = name.stringValue.trimmingCharacters(in: .whitespaces)
+        out.url = url.stringValue.trimmingCharacters(in: .whitespaces)
+        out.keepLocal = keep.state == .on
+        if out.name.isEmpty || out.baseURL == nil { return nil }
+        return out
+    }
+}

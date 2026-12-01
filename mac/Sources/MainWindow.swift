@@ -1,0 +1,593 @@
+// Free Space - catalogus van schijven, kaarten en projecten
+// Copyright (C) 2026 Fred Raket
+// Vrije software onder de GNU GPL v3.0 of later, zie LICENSE.
+
+import AppKit
+import WebKit
+
+/// Het venster: bovenaan een balk met de catalogus-keuze en de status, daaronder de catalogus zelf.
+final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    let web: WKWebView
+    private let popup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let status = NSTextField(labelWithString: "")
+    private let syncButton = NSButton(title: "Nu doorgeven", target: nil, action: nil)
+    private let reloadButton = NSButton(title: "Opnieuw verbinden", target: nil, action: nil)
+    private var mode: Mode = .none
+    /// Waar de catalogus nu vandaan komt: Home Assistant of de kopie op deze Mac.
+    private(set) var activeURL: URL?
+    /// In de catalogus die nu open staat mag geschreven worden (Home Assistant zelf, of de werkkopie op deze Mac).
+    var isOnline: Bool { mode == .online || mode == .local }
+    private var pendingCardJS: String?
+    private var probeTimer: Timer?
+    /// Is Home Assistant van de geopende catalogus nu bereikbaar? (nil: nog niet gekeken)
+    private var haUp: Bool? = nil
+
+    enum Mode { case none, connecting, online, local, unreachable }
+
+    init() {
+        let cfg = WKWebViewConfiguration()
+        cfg.websiteDataStore = .default()
+        let ucc = WKUserContentController()
+        // Groen bolletje bij schijven die aan deze Mac hangen (de pagina zelf weet dat niet).
+        let js = """
+        (function(){
+          window.__scMounted = window.__scMounted || [];
+          function apply(){
+            document.querySelectorAll('.disk').forEach(function(el){
+              var nm = el.querySelector('.nm'), dot = el.querySelector('.dot');
+              if(!nm || !dot) return;
+              var on = window.__scMounted.indexOf(nm.textContent) >= 0;
+              if(on !== dot.classList.contains('on')) dot.classList.toggle('on', on);
+              dot.title = on ? 'Aangesloten aan deze Mac' : '';
+            });
+          }
+          window.__scApply = apply;
+          new MutationObserver(function(){ apply(); }).observe(document.documentElement, {childList: true, subtree: true});
+          apply();
+        })();
+        """
+        ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+        cfg.userContentController = ucc
+        web = WKWebView(frame: .zero, configuration: cfg)
+        web.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Schijfcatalogus-app/\(appVersion)"
+        if #available(macOS 13.3, *) { web.isInspectable = true }
+
+        let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 880),
+                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                           backing: .buffered, defer: false)
+        win.title = "Free Space"
+        win.minSize = NSSize(width: 760, height: 480)
+        win.setFrameAutosaveName("Hoofdvenster")
+        if win.frame.origin == .zero { win.center() }
+        super.init(window: win)
+        ucc.add(self, name: "app")
+        web.navigationDelegate = self
+        web.uiDelegate = self
+        buildLayout()
+        NotificationCenter.default.addObserver(self, selector: #selector(syncChanged(_:)), name: .syncChanged, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(jobsChanged), name: .jobsChanged, object: nil)
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(self, selector: #selector(volumesChanged(_:)), name: NSWorkspace.didMountNotification, object: nil)
+        ws.addObserver(self, selector: #selector(volumesChanged(_:)), name: NSWorkspace.didUnmountNotification, object: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    // MARK: opbouw
+
+    private func buildLayout() {
+        guard let win = window else { return }
+        win.titlebarAppearsTransparent = true
+        win.titleVisibility = .hidden
+        let root = NSView()
+        let bar = NSView()
+        bar.wantsLayer = true
+        bar.layer?.backgroundColor = NSColor(calibratedRed: 0.07, green: 0.08, blue: 0.10, alpha: 1).cgColor
+
+        popup.target = self
+        popup.action = #selector(popupChanged)
+        popup.controlSize = .regular
+        status.textColor = .secondaryLabelColor
+        status.font = .systemFont(ofSize: 12)
+        status.lineBreakMode = .byTruncatingTail
+        syncButton.target = self
+        syncButton.action = #selector(syncNow)
+        syncButton.bezelStyle = .rounded
+        reloadButton.target = self
+        reloadButton.action = #selector(reconnect)
+        reloadButton.bezelStyle = .rounded
+
+        let stack = NSStackView(views: [popup, status, NSView(), syncButton, reloadButton])
+        stack.orientation = .horizontal
+        stack.spacing = 10
+        stack.edgeInsets = NSEdgeInsets(top: 0, left: 86, bottom: 0, right: 12)   // ruimte voor de vensterknoppen
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.views[2].setContentHuggingPriority(.defaultLow, for: .horizontal)
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        bar.addSubview(stack)
+
+        bar.translatesAutoresizingMaskIntoConstraints = false
+        web.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(bar)
+        root.addSubview(web)
+        NSLayoutConstraint.activate([
+            bar.topAnchor.constraint(equalTo: root.topAnchor),
+            bar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            bar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            bar.heightAnchor.constraint(equalToConstant: 40),
+            stack.leadingAnchor.constraint(equalTo: bar.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: bar.trailingAnchor),
+            stack.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            web.topAnchor.constraint(equalTo: bar.bottomAnchor),
+            web.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            web.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            web.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
+        win.contentView = root
+        win.backgroundColor = NSColor(calibratedRed: 0.07, green: 0.08, blue: 0.10, alpha: 1)
+        win.appearance = NSAppearance(named: .darkAqua)
+        rebuildPopup()
+    }
+
+    func rebuildPopup() {
+        let store = CatalogStore.shared
+        popup.removeAllItems()
+        for c in store.catalogs {
+            popup.addItem(withTitle: c.name)
+            popup.lastItem?.representedObject = c.id
+        }
+        if let i = store.catalogs.firstIndex(where: { $0.id == store.selectedID }) { popup.selectItem(at: i) }
+        updateStatus()
+    }
+
+    // MARK: verbinden
+
+    @objc private func popupChanged() {
+        guard let id = popup.selectedItem?.representedObject as? String else { return }
+        select(id)
+    }
+
+    func select(_ id: String) {
+        CatalogStore.shared.selectedID = id
+        rebuildPopup()
+        connect()
+    }
+
+    @objc func reconnect() { connect() }
+
+    /// Eigen wijzigingen doorgeven en daarna de nieuwste catalogus ophalen.
+    @objc func syncNow() {
+        guard let c = CatalogStore.shared.selected else { return }
+        if Jobs.shared.pendingCount(c) > 0 { Jobs.shared.sendPending() } else { SyncManager.shared.sync(c, force: false) }
+    }
+
+    /// Catalogus met "op deze Mac werken": altijd de werkkopie op deze Mac openen.
+    /// Anders (of als er nog geen kopie is): Home Assistant zelf.
+    func connect() {
+        guard let c = CatalogStore.shared.selected, let base = c.baseURL else { return showMessage("Geen catalogus", "Voeg een catalogus toe via het menu Catalogus.") }
+        haUp = nil
+        if c.isLocalOnly {
+            // catalogus die alleen op deze Mac bestaat: eigen server, geen Home Assistant
+            LocalServer.shared.stop()
+            ProxyServer.shared.stop()
+            mode = .connecting
+            updateStatus()
+            OwnServer.shared.ensure(c) { [weak self] u in
+                guard let self = self, CatalogStore.shared.selectedID == c.id else { return }
+                if let u = u {
+                    self.mode = .online
+                    self.haUp = true
+                    self.activeURL = u
+                    self.web.load(URLRequest(url: u))
+                } else {
+                    self.mode = .unreachable
+                    self.showMessage("Catalogus start niet", "De catalogus op deze Mac kon niet starten. Kijk in eigen-server.log in de map van de catalogus.")
+                }
+                self.updateStatus()
+            }
+            return
+        }
+        startProbing()
+        if c.keepLocal && CatalogStore.shared.hasLocalCopy(c.id) {
+            openLocalCopy(c)
+            probe()
+            return
+        }
+        LocalServer.shared.stop()
+        if ProxyServer.shared.runningID != c.id { ProxyServer.shared.stop() }
+        mode = .connecting
+        updateStatus()
+        var req = URLRequest(url: base.appendingPathComponent("api/status"))
+        req.timeoutInterval = 3
+        URLSession.shared.dataTask(with: req) { [weak self] _, resp, _ in
+            let ok = (resp as? HTTPURLResponse)?.statusCode == 200
+            DispatchQueue.main.async {
+                guard let self = self, CatalogStore.shared.selectedID == c.id else { return }
+                self.haUp = ok
+                if ok {
+                    self.mode = .online
+                    if c.keepLocal { SyncManager.shared.sync(c) }      // eerste kopie maken; daarna verder op de Mac
+                    // de pagina uit de app zelf tonen; /api gaat door naar Home Assistant
+                    ProxyServer.shared.start(c) { [weak self] u in
+                        guard let self = self, CatalogStore.shared.selectedID == c.id, self.mode == .online else { return }
+                        let target = u ?? base
+                        if u == nil { appLog("\(c.name): eigen pagina start niet, pagina van Home Assistant gebruikt") }
+                        self.activeURL = target
+                        self.web.load(URLRequest(url: target))
+                    }
+                } else {
+                    self.mode = .unreachable
+                    self.activeURL = nil
+                    self.showMessage("\(c.name) is niet bereikbaar",
+                                     c.keepLocal ? "Home Assistant (\(c.url)) antwoordt niet, en er staat nog geen kopie op deze Mac. Die wordt gemaakt zodra je verbonden bent."
+                                                 : "Home Assistant (\(c.url)) antwoordt niet. Zit je op het juiste netwerk? Deze catalogus wordt niet op deze Mac bewaard.")
+                }
+                self.updateStatus()
+            }
+        }.resume()
+    }
+
+    private func openLocalCopy(_ c: Catalog) {
+        ProxyServer.shared.stop()
+        mode = .connecting
+        updateStatus()
+        LocalServer.shared.ensure(c) { [weak self] url in
+            guard let self = self, CatalogStore.shared.selectedID == c.id else { return }
+            if let url = url {
+                self.mode = .local
+                self.activeURL = url
+                self.web.load(URLRequest(url: url))
+            } else {
+                self.mode = .unreachable
+                self.showMessage("Kopie kan niet geopend worden", "De werkkopie op deze Mac start niet op. Kijk in server.log in de map van de catalogus.")
+            }
+            self.updateStatus()
+        }
+    }
+
+    /// Elke minuut kijken of Home Assistant bereikbaar is. Komt hij terug (bv. je komt thuis),
+    /// dan worden de eigen wijzigingen doorgegeven en daarna de nieuwste catalogus opgehaald.
+    private func startProbing() {
+        guard probeTimer == nil else { return }
+        probeTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.probe() }
+    }
+
+    private func probe() {
+        guard let c = CatalogStore.shared.selected, let base = c.baseURL else { return }
+        var req = URLRequest(url: base.appendingPathComponent("api/status"))
+        req.timeoutInterval = 3
+        URLSession.shared.dataTask(with: req) { [weak self] _, resp, _ in
+            let ok = (resp as? HTTPURLResponse)?.statusCode == 200
+            DispatchQueue.main.async {
+                guard let self = self, CatalogStore.shared.selectedID == c.id else { return }
+                let was = self.haUp
+                self.haUp = ok
+                if ok {
+                    if self.mode == .unreachable { self.connect(); return }
+                    if c.keepLocal && was != true {
+                        appLog("\(c.name): Home Assistant bereikbaar, wijzigingen doorgeven en catalogus ophalen")
+                        if Jobs.shared.pendingCount(c) > 0 { Jobs.shared.sendPending() } else { SyncManager.shared.sync(c) }
+                    } else if c.keepLocal && Jobs.shared.pendingCount(c) > 0 {
+                        Jobs.shared.sendPending()
+                    }
+                }
+                self.updateStatus()
+            }
+        }.resume()
+    }
+
+    @objc private func jobsChanged() {
+        updateStatus()
+        // voortgang van de miniaturen naar de pagina (alleen als er iets veranderde)
+        guard mode == .online || mode == .local,
+              let d = try? JSONSerialization.data(withJSONObject: ThumbJobs.shared.pageState()),
+              let s = String(data: d, encoding: .utf8), s != lastThumbs else { return }
+        lastThumbs = s
+        web.evaluateJavaScript("window.__scThumbs = \(s); if(window.thumbState) thumbState();", completionHandler: nil)
+    }
+    private var lastThumbs = "{}"
+
+    /// Knop "Schijf indexeren" in de pagina: een aangesloten schijf kiezen en die inlezen.
+    func pickAndIndex() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.allowsMultipleSelection = false
+        p.directoryURL = URL(fileURLWithPath: "/Volumes")
+        p.message = "Kies de schijf die je wil indexeren (de schijf zelf, niet een map erin)"
+        p.prompt = "Indexeren"
+        guard let w = window else { return }
+        p.beginSheetModal(for: w) { r in
+            guard r == .OK, let u = p.url else { return }
+            let comps = u.standardizedFileURL.pathComponents      // ["/", "Volumes", "NAAM", ...]
+            if comps.count >= 3 && comps[1] == "Volumes" {
+                Jobs.shared.volume(URL(fileURLWithPath: "/Volumes/" + comps[2]), manual: true)
+            } else {
+                let a = NSAlert()
+                a.messageText = "Dat is geen externe schijf"
+                a.informativeText = "Kies een schijf onder Locaties. Je Mac zelf wordt bijgewerkt via het menu: Mac nu bijwerken."
+                a.runModal()
+            }
+        }
+    }
+
+    @objc private func syncChanged(_ n: Notification) {
+        if let s = n.object as? String, s.hasPrefix("restart:") {
+            let id = String(s.dropFirst(8))
+            if id == CatalogStore.shared.selectedID, let c = CatalogStore.shared.selected {
+                if mode == .local {
+                    // nieuwe catalogus van Home Assistant: werkkopie herstarten, de pagina blijft staan
+                    LocalServer.shared.ensure(c) { [weak self] _ in
+                        self?.web.evaluateJavaScript("if(window.loadDisks) loadDisks();", completionHandler: nil)
+                    }
+                } else if mode == .online && c.keepLocal {
+                    openLocalCopy(c)          // de eerste kopie is er: vanaf nu op deze Mac werken
+                }
+            }
+        } else if mode == .online, let c = CatalogStore.shared.selected, c.keepLocal, CatalogStore.shared.hasLocalCopy(c.id) {
+            openLocalCopy(c)
+        }
+        updateStatus()
+    }
+
+    func updateStatus() {
+        guard let c = CatalogStore.shared.selected else { status.stringValue = ""; return }
+        let copy: String = SyncManager.shared.status(c)
+        let extra: String = copy.isEmpty ? "" : " · \(copy)"
+        let pending = Jobs.shared.pendingCount(c)
+        let wait = pending == 0 ? "" : " · \(pending) \(pending == 1 ? "wijziging wacht" : "wijzigingen wachten") om door te geven"
+        var s: String
+        switch mode {
+        case .none, .connecting: s = "\(c.name) · verbinden…"
+        case .online: s = c.isLocalOnly ? "\(c.name) · alleen op deze Mac" : "\(c.name) · verbonden met Home Assistant\(extra)"
+        case .local:
+            let net = haUp == true ? "verbonden met Home Assistant" : haUp == false ? "Home Assistant niet bereikbaar" : "verbinding nakijken…"
+            s = "\(c.name) · op deze Mac · \(net)\(wait)\(pending == 0 ? extra : "")"
+        case .unreachable: s = "\(c.name) · niet bereikbaar"
+        }
+        reloadButton.title = "Opnieuw verbinden"
+        reloadButton.isHidden = mode == .local
+        status.stringValue = s
+        syncButton.title = pending > 0 ? "Nu doorgeven" : "Bijwerken"
+        syncButton.isHidden = !(c.keepLocal && mode == .local && haUp == true)
+        syncButton.isEnabled = !SyncManager.shared.busy.contains(c.id) && !Jobs.shared.sending
+        window?.title = "Free Space · \(c.name)"
+        (NSApp.delegate as? AppDelegate)?.updateStatusItem()
+    }
+
+    private func showMessage(_ title: String, _ text: String) {
+        func esc(_ t: String) -> String {
+            let a: String = t.replacingOccurrences(of: "&", with: "&amp;")
+            return a.replacingOccurrences(of: "<", with: "&lt;")
+        }
+        let html = """
+        <html><head><meta charset="utf-8"><style>
+        body{background:#0f1115;color:#e6e8eb;font:14px -apple-system,system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
+        .b{max-width:520px;padding:28px;border:1px solid #2a2f37;border-radius:12px;background:#161a20}
+        h2{margin:0 0 10px;font-size:18px} p{color:#9aa3ad;line-height:1.5;white-space:pre-wrap}
+        button{background:#f5a524;color:#111;border:0;border-radius:8px;padding:9px 16px;font-weight:600;cursor:pointer;margin-top:8px}
+        </style></head><body><div class="b"><h2>\(esc(title))</h2><p>\(esc(text))</p>
+        <button onclick="window.webkit.messageHandlers.app.postMessage('retry')">Opnieuw proberen</button></div></body></html>
+        """
+        web.loadHTMLString(html, baseURL: nil)
+    }
+
+    // MARK: aangesloten schijven doorgeven aan de pagina
+
+    @objc private func volumesChanged(_ n: Notification) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.pushMounted() }
+    }
+
+    /// De pagina laten weten wat er aan deze Mac hangt, hoeveel plaats er vrij is en welke eigen bestemmingen er zijn.
+    func pushMounted() {
+        let vols = Jobs.mountedDisks() + Jobs.mountedCards()
+        let cards = Set(Jobs.mountedCards())
+        // kaarten: naam van de map onder /Volumes (twee Canon-kaarten: EOS_DIGITAL en EOS_DIGITAL 1)
+        let nameOf = { (u: URL) in cards.contains(u) ? u.lastPathComponent : Jobs.volumeName(u) }
+        var names = vols.map(nameOf)
+        if let mac = Prefs.macName { names.append(mac) }        // deze Mac zelf is altijd "aangesloten"
+        let infos: [[String: Any]] = vols.map { u in
+            let v = try? u.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
+            return ["name": nameOf(u), "free": v?.volumeAvailableCapacityForImportantUsage ?? 0, "total": v?.volumeTotalCapacity ?? 0]
+        }
+        let cid = CatalogStore.shared.selectedID
+        let dests: [[String: Any]] = Prefs.showDest ? Prefs.dests.filter { $0.catalogID == cid }.map { ["id": $0.id, "name": $0.name] } : []
+        func js(_ o: Any) -> String {
+            guard let d = try? JSONSerialization.data(withJSONObject: o), let s = String(data: d, encoding: .utf8) else { return "[]" }
+            return s
+        }
+        lastThumbs = js(ThumbJobs.shared.pageState())
+        let code = "window.__scApp = true; window.__scMounted = \(js(names)); window.__scVolumes = \(js(infos)); window.__scThumbs = \(lastThumbs); "
+            + "window.__scDest = \(js(dests)); if(window.__scApply) window.__scApply(); if(window.loadDisks) loadDisks();"
+        web.evaluateJavaScript(code, completionHandler: nil)
+    }
+
+    /// Naar een net ingelezen kaart springen.
+    func openCard(_ name: String) {
+        guard mode == .online || mode == .local else { return }
+        pushMounted()
+        let n = (try? JSONSerialization.data(withJSONObject: [name])).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        web.evaluateJavaScript("if(window.openDiskByName) openDiskByName(\(n)[0]);", completionHandler: nil)
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        pushMounted()
+        if let js = pendingCardJS {
+            pendingCardJS = nil
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { webView.evaluateJavaScript(js, completionHandler: nil) }
+        }
+    }
+
+    // MARK: berichten van de pagina
+
+    func userContentController(_ ucc: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.body as? String == "retry" { connect() }
+        if let dict = message.body as? [String: Any] {
+            if dict["cmd"] as? String == "eject", let n = dict["name"] as? String { Jobs.shared.ejectVolume(n); return }
+            if dict["cmd"] as? String == "indexPick" { pickAndIndex(); return }
+            if dict["cmd"] as? String == "quicklook" { QuickLook.shared.handle(dict, web: self); return }
+            if dict["cmd"] as? String == "thumbs", let n = dict["name"] as? String {
+                if ThumbJobs.shared.isBusy(n) { ThumbJobs.shared.stop(n) } else { ThumbJobs.shared.start(n) }
+                return
+            }
+            if dict["cmd"] as? String == "context" { showContextMenu(dict) } else { Offload.shared.handle(dict) }
+        }
+    }
+
+    // MARK: rechtermuisklik op bestanden
+
+    private var contextMsg: [String: Any] = [:]
+
+    private func showContextMenu(_ msg: [String: Any]) {
+        contextMsg = msg
+        let n = (msg["items"] as? [Any])?.count ?? 0
+        let menu = NSMenu()
+        func add(_ title: String, _ sel: Selector, _ obj: Any? = nil) {
+            let it = NSMenuItem(title: title, action: sel, keyEquivalent: "")
+            it.target = self
+            it.representedObject = obj
+            menu.addItem(it)
+        }
+        if n > 1 {
+            let h = NSMenuItem(title: "\(n) items", action: nil, keyEquivalent: "")
+            h.isEnabled = false
+            menu.addItem(h)
+        }
+        add("Toon in Finder", #selector(ctxReveal))
+        if n == 1, let it = (msg["items"] as? [[String: Any]])?.first, it["is_dir"] as? Bool == true || (it["is_dir"] as? Int) == 1 {
+            add("Naam wijzigen…", #selector(ctxRename))
+        }
+        add("Kopiëren (plakken in Finder)", #selector(ctxCopy))
+        menu.addItem(.separator())
+        add("Toevoegen aan bestaand project…", #selector(ctxJS(_:)), "selToProject()")
+        add("Nieuw project…", #selector(ctxJS(_:)), "selNewProject()")
+        for d in (msg["dests"] as? [[String: Any]]) ?? [] {
+            if let id = d["id"] as? String, let name = d["name"] as? String {
+                add("Naar \(name)…", #selector(ctxJS(_:)), "selToDest('\(id)')")
+            }
+        }
+        let p = web.convert(window?.mouseLocationOutsideOfEventStream ?? .zero, from: nil)
+        menu.popUp(positioning: nil, at: p, in: web)
+    }
+
+    @objc private func ctxReveal() {
+        var m = contextMsg
+        m["cmd"] = "reveal"
+        Offload.shared.handle(m)
+    }
+
+    /// Een map hernoemen op de aangesloten schijf. Een projectmap neemt haar bewaartermijn, favoriet en tags mee.
+    @objc private func ctxRename() {
+        guard let disk = contextMsg["disk"] as? String, let it = (contextMsg["items"] as? [[String: Any]])?.first,
+              let path = it["path"] as? String, let root = Offload.mount(disk) else {
+            let a = NSAlert(); a.messageText = "Schijf niet aangesloten"; a.informativeText = "Sluit de schijf aan om een map te hernoemen."; a.runModal()
+            return
+        }
+        let src = root.appendingPathComponent(String(path.drop(while: { $0 == "/" })))
+        let old = src.lastPathComponent
+        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        f.stringValue = old
+        let a = NSAlert()
+        a.messageText = "Naam wijzigen"
+        a.informativeText = "Nieuwe naam voor de map \(old) op \(disk)."
+        a.accessoryView = f
+        a.addButton(withTitle: "Wijzigen")
+        a.addButton(withTitle: "Annuleren")
+        a.window.initialFirstResponder = f
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        let new = f.stringValue.trimmingCharacters(in: .whitespaces)
+        guard !new.isEmpty, new != old, !new.contains("/"), !new.contains(":") else { return }
+        let dst = src.deletingLastPathComponent().appendingPathComponent(new)
+        if FileManager.default.fileExists(atPath: dst.path) {
+            let b = NSAlert(); b.messageText = "Die naam bestaat al"; b.informativeText = "Er staat al een map \(new) op die plaats."; b.runModal()
+            return
+        }
+        do { try FileManager.default.moveItem(at: src, to: dst) } catch {
+            let b = NSAlert(); b.messageText = "Hernoemen lukte niet"; b.informativeText = error.localizedDescription; b.runModal()
+            return
+        }
+        appLog("\(disk): map \(old) hernoemd naar \(new)")
+        // projectgegevens meenemen naar de nieuwe naam
+        let isProject = { (s: String) in s.count >= 6 && s.prefix(6).allSatisfy(\.isNumber) }
+        if isProject(old), let base = activeURL {
+            DispatchQueue.global().async { _ = try? API.post(base, "api/project_rename", ["old": old, "new": new]) }
+        }
+        // schijf opnieuw inlezen (de Mac zelf: via Mac bijwerken)
+        if disk == Prefs.macName { Jobs.shared.indexMac(manual: true) } else { Jobs.shared.volume(root, manual: true) }
+    }
+
+    @objc private func ctxCopy() {
+        var m = contextMsg
+        m["cmd"] = "copy"
+        Offload.shared.handle(m)
+    }
+
+    @objc private func ctxJS(_ sender: NSMenuItem) {
+        if let js = sender.representedObject as? String { web.evaluateJavaScript(js, completionHandler: nil) }
+    }
+
+    // MARK: WebKit
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { loadFailed(error) }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { loadFailed(error) }
+
+    private func loadFailed(_ error: Error) {
+        if (error as NSError).code == NSURLErrorCancelled { return }
+        connect()
+    }
+
+    /// Links die in een nieuw venster willen openen: gewoon in dit venster.
+    func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
+                 for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let url = navigationAction.request.url {
+            if let host = url.host, let base = CatalogStore.shared.selected?.baseURL?.host, host == base || host == "127.0.0.1" {
+                webView.load(URLRequest(url: url))
+            } else {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        return nil
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let a = NSAlert()
+        a.messageText = message
+        a.runModal()
+        completionHandler()
+    }
+
+    func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let a = NSAlert()
+        a.messageText = message
+        a.addButton(withTitle: "OK")
+        a.addButton(withTitle: "Annuleren")
+        completionHandler(a.runModal() == .alertFirstButtonReturn)
+    }
+
+    /// Na een indexering: de pagina vernieuwen als ze deze catalogus toont.
+    func reloadIfShowing(_ id: String) {
+        guard CatalogStore.shared.selectedID == id else { return }
+        if mode == .local {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                self.web.evaluateJavaScript("if(window.loadDisks) loadDisks();", completionHandler: nil)
+            }
+            return
+        }
+        guard mode == .online else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.web.reload() }
+    }
+
+    func runJS(_ js: String) { web.evaluateJavaScript(js, completionHandler: nil) }
+
+    /// Zoekvak bovenaan in de pagina activeren (Cmd+F).
+    @objc func focusSearch() {
+        web.evaluateJavaScript("var q=document.getElementById('q'); if(q){q.focus(); q.select();}", completionHandler: nil)
+    }
+}
+
+/// Voor QuickLook: JavaScript in de pagina uitvoeren.
+extension MainWindowController: WKWebViewLike {}

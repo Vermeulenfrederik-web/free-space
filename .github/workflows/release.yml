@@ -1,0 +1,63 @@
+# Bouwt de downloads voor een nieuwe versie: maak op GitHub een Release (bv. v0.18.0),
+# en deze workflow zet er automatisch FreeSpace-mac.dmg en FreeSpace-windows.zip bij.
+name: Downloads bouwen
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: App bouwen
+        run: cd mac && bash build.sh
+      - name: DMG maken
+        run: |
+          mkdir -p dmg
+          cp -R "mac/build/Free Space.app" dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Free Space" -srcfolder dmg -ov -format UDZO FreeSpace-mac.dmg
+      - name: Aan de release hangen
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" FreeSpace-mac.dmg --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FreeSpace-mac
+          path: FreeSpace-mac.dmg
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: FreeSpace.exe bouwen
+        shell: bash
+        run: |
+          pip install pyinstaller pillow
+          pyinstaller --onefile --name FreeSpace --icon free_space/icon.png \
+            --add-data "free_space/app;app" windows/launcher.py
+          mkdir -p out/FreeSpace
+          cp dist/FreeSpace.exe out/FreeSpace/
+          cp LICENSE out/FreeSpace/LICENSE.txt
+          printf 'Free Space voor Windows\r\n\r\nDubbelklik op FreeSpace.exe. De catalogus opent in je browser op http://localhost:8099.\r\nLaat het zwarte venster open zolang je Free Space gebruikt.\r\nKrijg je een melding van Windows (SmartScreen): klik op "Meer informatie" en dan op "Toch uitvoeren".\r\n' > out/FreeSpace/LEESMIJ.txt
+          cd out && 7z a ../FreeSpace-windows.zip FreeSpace
+      - name: Aan de release hangen
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" FreeSpace-windows.zip --clobber
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FreeSpace-windows
+          path: FreeSpace-windows.zip
