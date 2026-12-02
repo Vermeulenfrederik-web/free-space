@@ -79,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         comps.host = "join"
         comps.queryItems = [URLQueryItem(name: "url", value: base), URLQueryItem(name: "name", value: c.name)]
         let link = comps.url?.absoluteString ?? base
-        let text = "Doe mee met \(c.name) in Free Space.\n\n1. Download Free Space: https://github.com/Vermeulenfrederik-web/free-space/releases/latest\n2. Klik daarna op deze link: \(link)\n\nWerkt de link niet? Kies in Free Space \"Aansluiten bij een team\" en vul dit adres in: \(base)"
+        let text = "Doe mee met \(c.name) in Free Space.\n\n1. Download Free Space: https://github.com/fred-raket/free-space/releases/latest\n2. Klik daarna op deze link: \(link)\n\nWerkt de link niet? Kies in Free Space \"Aansluiten bij een team\" en vul dit adres in: \(base)"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         let a = NSAlert()

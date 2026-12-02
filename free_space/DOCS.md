@@ -12,4 +12,4 @@ Catalogus van al je schijven, kaarten en projecten. Bladeren en zoeken, ook als 
 
 De catalogus staat in de vaste datamap van de add-on (`/data`) en blijft bewaard bij herstarten en bijwerken. Na elke indexering komt er een reservekopie in de map share.
 
-Meer uitleg: https://github.com/Vermeulenfrederik-web/free-space
+Meer uitleg: https://github.com/fred-raket/free-space

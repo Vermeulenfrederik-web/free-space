@@ -34,7 +34,7 @@ Je kan klein beginnen en later een server toevoegen. Je hoeft niets opnieuw in t
 
 ## Downloaden
 
-Ga naar **[Releases](https://github.com/Vermeulenfrederik-web/free-space/releases/latest)** en download:
+Ga naar **[Releases](https://github.com/fred-raket/free-space/releases/latest)** en download:
 
 - **Mac:** `FreeSpace-mac.dmg`. Open het en sleep Free Space naar Apps.
   De eerste keer zegt macOS dat de app niet geopend kan worden, omdat ze niet bij Apple geregistreerd is. Ga dan naar Systeeminstellingen, Privacy en beveiliging, en klik onderaan op **Toch openen**. Dat hoeft maar één keer.
@@ -55,7 +55,7 @@ Ga naar **[Releases](https://github.com/Vermeulenfrederik-web/free-space/release
 Gewoon gebruiken? Download de app hierboven. Zelf bouwen kan ook. Nodig: macOS 12 of nieuwer en de Command Line Tools van Apple (`xcode-select --install`).
 
 ```bash
-git clone https://github.com/Vermeulenfrederik-web/free-space.git
+git clone https://github.com/fred-raket/free-space.git
 cd free-space/mac
 bash build.sh
 open "build/Free Space.app"
@@ -66,7 +66,7 @@ De app staat in de menubalk en in het Dock. Sleep `build/Free Space.app` naar je
 ### Home Assistant
 
 1. Instellingen, Add-ons, Add-on Store, menu rechtsboven, **Repositories**.
-2. Voeg toe: `https://github.com/Vermeulenfrederik-web/free-space`
+2. Voeg toe: `https://github.com/fred-raket/free-space`
 3. Installeer **Free Space** en start de add-on. Ze verschijnt in de zijbalk.
 4. In de Mac-app: Catalogus, Catalogus toevoegen, "Op een server of Home Assistant", adres `http://<home-assistant>:8099`.
 
@@ -75,7 +75,7 @@ Nieuwe versies verschijnen gewoon als update in Home Assistant.
 ### Server met Docker
 
 ```bash
-git clone https://github.com/Vermeulenfrederik-web/free-space.git
+git clone https://github.com/fred-raket/free-space.git
 cd free-space/docker
 docker compose up -d
 ```
@@ -138,7 +138,7 @@ Start small and add a server later. Nothing needs to be indexed again.
 
 ## Download
 
-Go to **[Releases](https://github.com/Vermeulenfrederik-web/free-space/releases/latest)**:
+Go to **[Releases](https://github.com/fred-raket/free-space/releases/latest)**:
 
 - **Mac:** `FreeSpace-mac.dmg`. Open it and drag Free Space to Applications. The first time, macOS blocks the app because it is not registered with Apple: go to System Settings, Privacy & Security, and click **Open Anyway** (only once).
 - **Windows:** `FreeSpace-windows.zip`. Unzip and double-click `FreeSpace.exe`; the catalogue opens in your browser. If Windows SmartScreen warns you, click **More info** and **Run anyway**.
@@ -153,7 +153,7 @@ Go to **[Releases](https://github.com/Vermeulenfrederik-web/free-space/releases/
 | **Windows** | The standalone version (Python) or a Docker server. Indexing happens in the browser (Chrome or Edge). |
 
 Build the Mac app: `cd mac && bash build.sh` (needs macOS 12+ and `xcode-select --install`).
-Home Assistant: add `https://github.com/Vermeulenfrederik-web/free-space` as an add-on repository.
+Home Assistant: add `https://github.com/fred-raket/free-space` as an add-on repository.
 Docker: `cd docker && docker compose up -d`, then open `http://<server>:8099`.
 Windows: install Python 3 and double-click `standalone/start-windows.bat`.
 

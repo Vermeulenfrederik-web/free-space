@@ -7,7 +7,7 @@ import AppKit
 /// Nieuwe versies van Free Space ophalen van GitHub en de app zelf vervangen.
 final class Updater {
     static let shared = Updater()
-    static let repo = "Vermeulenfrederik-web/free-space"
+    static let repo = "fred-raket/free-space"
     private var busy = false
     private var timer: Timer?
 
