@@ -22,7 +22,7 @@ from urllib.parse import urlparse, parse_qs
 
 import catalog
 
-VERSION = "0.19.0"
+VERSION = "1.0.0"
 PORT = int(os.environ.get("PORT", "8099"))
 # Kopie op een Mac (Mac-app): alleen lezen, alleen bereikbaar op die Mac zelf.
 READONLY = os.environ.get("CATALOG_READONLY") == "1"
