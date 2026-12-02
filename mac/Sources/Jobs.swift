@@ -147,6 +147,7 @@ final class Jobs {
             if Prefs.disk(name)?.mode == "never" { return }
         }
         if queued.contains(name) { return }
+        if !queued.isEmpty { appLog("Schijf \(name): wacht tot \(queued.sorted().joined(separator: ", ")) klaar is") }
         queued.insert(name)
         queue.async { self.runVolume(url, name: name, manual: manual) }
     }
@@ -192,6 +193,7 @@ final class Jobs {
                 catalog = k.0
                 decision = "same"
             } else if let m = found.first(where: { $0.1 == "name_match" }) {
+                appLog("Schijf \(name): naam bestaat al in \(m.0.name), wacht op antwoord in het venster")
                 let same = onMain { self.confirm("Is dit \(name) uit de catalogus \(m.0.name)?",
                                                  "Er staat al een schijf met deze naam in \(m.0.name).", yes: "Ja, dezelfde schijf", no: "Nee, een andere") }
                 if same { catalog = m.0; decision = "same" }
@@ -202,6 +204,8 @@ final class Jobs {
                     if manual { onMain { self.alert("Geen catalogus bereikbaar", "Om een nieuwe schijf toe te voegen moet de app verbonden zijn met Home Assistant.") } }
                     return
                 }
+                appLog("Schijf \(name): nieuwe schijf, wacht op antwoord in het venster")
+                setStatus("\(name): nieuwe schijf, kies in het venster wat ermee moet gebeuren")
                 guard let answer = onMain({ self.newDiskDialog(name: name, catalogs: reachable) }) else { return }
                 if answer.never {
                     Prefs.setDisk(name, DiskPref(catalogID: answer.catalog.id, mode: "never"))

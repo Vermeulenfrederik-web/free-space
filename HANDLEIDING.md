@@ -170,6 +170,8 @@ In het menu van Free Space (menubalk):
 - **Eigen bestemmingen** voor het kopiëren van kaarten.
 - Per aangesloten schijf: automatisch inlezen en miniaturen.
 
+**Bijwerken:** Free Space kijkt elke dag of er een nieuwe versie op GitHub staat en vraagt dan of je wil bijwerken. Zelf kijken kan via **Free Space › Zoeken naar updates**. Je catalogi en instellingen blijven staan. De Home Assistant-add-on werk je bij via Home Assistant zelf (Instellingen › Add-ons).
+
 ## 11. Veelgestelde vragen
 
 **Wijzigt Free Space iets op mijn schijven?**

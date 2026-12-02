@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         main.connect()
         SyncManager.shared.startTimer()
         Jobs.shared.start()
+        Updater.shared.start()
         NotificationCenter.default.addObserver(forName: .jobsChanged, object: nil, queue: .main) { [weak self] _ in
             self?.updateStatusItem()
         }
@@ -61,6 +62,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func showWelcomeAgain() { main.showWelcome() }
+    @objc private func checkUpdates() { Updater.shared.check(manual: true) }
 
     @objc private func inviteColleague() {
         guard let c = CatalogStore.shared.selected else { return }
@@ -593,6 +595,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         app.addItem(withTitle: "Teaminstellingen…", action: #selector(teamSettings), keyEquivalent: ",").target = self
         app.addItem(withTitle: "Collega uitnodigen…", action: #selector(inviteColleague), keyEquivalent: "").target = self
         app.addItem(withTitle: "Welkomstscherm opnieuw tonen", action: #selector(showWelcomeAgain), keyEquivalent: "").target = self
+        app.addItem(withTitle: "Zoeken naar updates…", action: #selector(checkUpdates), keyEquivalent: "").target = self
         app.addItem(.separator())
         app.addItem(withTitle: "Verberg Free Space", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(.separator())
