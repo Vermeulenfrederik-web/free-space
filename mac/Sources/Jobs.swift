@@ -567,11 +567,24 @@ final class Jobs {
         let mac = Prefs.macName ?? Host.current().localizedName ?? "Mac"
         let bases = CatalogStore.shared.catalogs.compactMap { $0.baseURL }
         DispatchQueue.global(qos: .utility).async {
+            var others: [String: String] = [:]
             for b in bases where API.reachable(b) {
                 _ = try? API.post(b, "api/presence", ["mac": mac, "disks": names])
+                // en omgekeerd: welke schijven hangen aan een andere Mac?
+                if let r = try? API.get(b, "api/disks", timeout: 10), let list = r["list"] as? [[String: Any]] {
+                    for d in list {
+                        if let n = d["name"] as? String, let m = d["online_mac"] as? String, !m.isEmpty, m != mac { others[n] = m }
+                    }
+                }
+            }
+            DispatchQueue.main.async {
+                if others != self.othersOnline { self.othersOnline = others; self.changed() }
             }
         }
     }
+
+    /// Schijven die nu aan een andere Mac hangen: naam -> naam van die Mac.
+    private(set) var othersOnline: [String: String] = [:]
 
     /// Uitwerpknop in de zijbalk: een aangesloten schijf of kaart uitwerpen, net als in de Finder.
     func ejectVolume(_ name: String) {

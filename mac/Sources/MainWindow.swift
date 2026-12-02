@@ -38,7 +38,7 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
             document.querySelectorAll('.disk').forEach(function(el){
               var nm = el.querySelector('.nm'), dot = el.querySelector('.dot');
               if(!nm || !dot) return;
-              var on = window.__scMounted.indexOf(nm.textContent) >= 0;
+              var on = window.__scMounted.indexOf(nm.textContent) >= 0 || el.dataset.other === '1';
               if(on !== dot.classList.contains('on')) dot.classList.toggle('on', on);
               dot.title = on ? 'Aangesloten aan deze Mac' : '';
             });
@@ -284,6 +284,12 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
 
     @objc private func jobsChanged() {
         updateStatus()
+        // schijven aan andere Macs: zijbalk bijwerken als dat veranderde
+        if mode == .online || mode == .local, let d = try? JSONSerialization.data(withJSONObject: Jobs.shared.othersOnline),
+           let o = String(data: d, encoding: .utf8), o != lastOthers {
+            lastOthers = o
+            web.evaluateJavaScript("window.__scOthers = \(o); if(window.loadDisks) loadDisks();", completionHandler: nil)
+        }
         // voortgang van de miniaturen naar de pagina (alleen als er iets veranderde)
         guard mode == .online || mode == .local,
               let d = try? JSONSerialization.data(withJSONObject: ThumbJobs.shared.pageState()),
@@ -292,6 +298,7 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
         web.evaluateJavaScript("window.__scThumbs = \(s); if(window.thumbState) thumbState();", completionHandler: nil)
     }
     private var lastThumbs = "{}"
+    private var lastOthers = "{}"
 
     /// Knop "Schijf indexeren" in de pagina: een aangesloten schijf kiezen en die inlezen.
     func pickAndIndex() {
@@ -409,7 +416,7 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
         if let t = Prefs.pendingTeam { prefs["pendingTeam"] = t }
         if let j = pendingJoin { prefs["join"] = j }          // de pagina meldt obJoinSeen als ze het heeft
         let code = "window.__scApp = true; window.__scMounted = \(js(names)); window.__scVolumes = \(js(infos)); window.__scThumbs = \(lastThumbs); "
-            + "window.__scDest = \(js(dests)); window.__scPrefs = \(js(prefs)); if(window.__scApply) window.__scApply(); if(window.loadDisks) loadDisks(); "
+            + "window.__scDest = \(js(dests)); window.__scPrefs = \(js(prefs)); window.__scOthers = \(js(Jobs.shared.othersOnline)); if(window.__scApply) window.__scApply(); if(window.loadDisks) loadDisks(); "
             + "if(window.obNative) obNative();"
         web.evaluateJavaScript(code, completionHandler: nil)
     }

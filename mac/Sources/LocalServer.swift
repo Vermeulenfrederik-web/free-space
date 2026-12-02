@@ -31,10 +31,34 @@ final class LocalServer {
         start(c) { u, _ in done(u) }
     }
 
-    /// Werkt Python op deze Mac? (komt mee met de Command Line Tools van Apple)
+    /// Welke Python: de Python die in de app meekomt (download van GitHub), anders die van de Command Line Tools.
+    static let python: URL = {
+        #if arch(arm64)
+        let arch = "arm64"
+        #else
+        let arch = "x86_64"
+        #endif
+        if let res = Bundle.main.resourceURL {
+            let dir = res.appendingPathComponent("python/\(arch)")
+            let bin = dir.appendingPathComponent("bin/python3")
+            if FileManager.default.isExecutableFile(atPath: bin.path) {
+                // een gedownloade app: macOS mag de meegeleverde Python niet tegenhouden
+                let x = Process()
+                x.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
+                x.arguments = ["-dr", "com.apple.quarantine", dir.path]
+                x.standardError = FileHandle.nullDevice
+                try? x.run()
+                x.waitUntilExit()
+                return bin
+            }
+        }
+        return URL(fileURLWithPath: "/usr/bin/python3")
+    }()
+
+    /// Werkt Python op deze Mac? (meegeleverd in de app, of van de Command Line Tools van Apple)
     static func pythonWorks() -> Bool {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        p.executableURL = LocalServer.python
         p.arguments = ["-c", "import sqlite3"]
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
@@ -52,7 +76,7 @@ final class LocalServer {
             return done(nil, "De serverbestanden ontbreken in de app.")
         }
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        p.executableURL = LocalServer.python
         p.arguments = ["-u", dir.appendingPathComponent("server.py").path, "--no-browser", "--no-local-index"]
         p.currentDirectoryURL = dir
         var env = ProcessInfo.processInfo.environment
@@ -131,7 +155,7 @@ final class ProxyServer {
         let folder = store.folder(for: c.id).appendingPathComponent("doorgeefluik", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        p.executableURL = LocalServer.python
         p.arguments = ["-u", dir.appendingPathComponent("server.py").path, "--no-browser", "--no-local-index"]
         p.currentDirectoryURL = dir
         var env = ProcessInfo.processInfo.environment
@@ -193,7 +217,7 @@ final class OwnServer {
         let share = folder.appendingPathComponent("bestanden", isDirectory: true)
         try? FileManager.default.createDirectory(at: share, withIntermediateDirectories: true)
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        p.executableURL = LocalServer.python
         p.arguments = ["-u", dir.appendingPathComponent("server.py").path, "--no-browser", "--no-local-index"]
         p.currentDirectoryURL = dir
         var env = ProcessInfo.processInfo.environment

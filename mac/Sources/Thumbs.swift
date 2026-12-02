@@ -122,13 +122,22 @@ final class ThumbJobs {
             i += 500
         }
         var seen = Set<String>()
-        let todo = items.filter { let k = key($0); if have.contains(k) || seen.contains(k) { return false }; seen.insert(k); return true }
+        // bestanden waar de app de vorige keer op vastliep of crashte: overslaan
+        let d = UserDefaults.standard
+        var bad = Set(d.stringArray(forKey: "thumbBad") ?? [])
+        if let last = d.string(forKey: "thumbCurrent") {
+            bad.insert(last)
+            d.set(Array(bad), forKey: "thumbBad")
+            d.removeObject(forKey: "thumbCurrent")
+            appLog("Miniaturen \(name): vorige keer liep het vast op \(last), dat bestand wordt overgeslagen")
+        }
+        let todo = items.filter { let k = key($0); if have.contains(k) || seen.contains(k) || bad.contains(k) { return false }; seen.insert(k); return true }
         let total = items.count
         let already = total - todo.count
         appLog("Miniaturen \(name): \(total) foto's/clips, \(already) hebben er al een, \(todo.count) te maken")
         // 3. maken en doorsturen
         var batch: [[String: Any]] = []
-        var made = 0, failed = 0
+        var made = 0, failed = 0, stuck = 0
         let flush = {
             guard !batch.isEmpty else { return }
             for b in t.upload { _ = try? API.post(b, "api/thumb_upload", ["items": batch]) }
@@ -139,11 +148,30 @@ final class ThumbJobs {
             if n % 50 == 0 && !FileManager.default.fileExists(atPath: url.path) {
                 flush(); appLog("Miniaturen \(name): schijf niet meer aangesloten, gestopt na \(made)"); return
             }
-            if let d = autoreleasepool(invoking: { CardCheck.thumbnail(root: url, item: it) }) {
-                batch.append(["k": key(it), "d": d.base64EncodedString()])
+            // elk bestand apart, met een tijdslimiet: een kapot bestand of een trage schijf mag niet alles ophouden
+            UserDefaults.standard.set(key(it), forKey: "thumbCurrent")
+            let res = ThumbJobs.withTimeout(30) { autoreleasepool(invoking: { CardCheck.thumbnail(root: url, item: it) }) }
+            UserDefaults.standard.removeObject(forKey: "thumbCurrent")
+            switch res {
+            case .some(.some(let data)):
+                batch.append(["k": key(it), "d": data.base64EncodedString()])
                 made += 1
-            } else {
+                stuck = 0
+            case .some(.none):
                 failed += 1
+                stuck = 0
+            case .none:
+                failed += 1
+                stuck += 1
+                bad.insert(key(it))
+                UserDefaults.standard.set(Array(bad), forKey: "thumbBad")
+                appLog("Miniaturen \(name): \(it.rel) reageert niet, overgeslagen")
+                if stuck >= 3 {
+                    flush()
+                    appLog("Miniaturen \(name): de schijf reageert niet meer, gestopt na \(made). Kijk de schijf na in Schijfhulpprogramma.")
+                    Jobs.shared.notifyPublic("\(name) reageert traag", "Miniaturen maken is gestopt: drie bestanden na elkaar reageerden niet. Misschien is de schijf aan het haperen.")
+                    return
+                }
             }
             if batch.count >= 40 { flush() }
             if n % 20 == 0 {
@@ -153,6 +181,27 @@ final class ThumbJobs {
         flush()
         Prefs.setThumbsDone(name, true)
         appLog("Miniaturen \(name): klaar, \(made) gemaakt, \(failed) lukten niet (bv. formaat dat de Finder ook niet kan tonen)")
+    }
+}
+
+extension ThumbJobs {
+    /// Werk uitvoeren met een tijdslimiet. nil = te lang (het werk loopt dan nog door op de achtergrond, maar we wachten niet meer).
+    static func withTimeout<T>(_ seconds: Double, _ work: @escaping () -> T) -> T? {
+        let sem = DispatchSemaphore(value: 0)
+        let box = Box<T>()
+        DispatchQueue.global(qos: .utility).async {
+            let v = work()
+            box.lock.lock(); box.value = v; box.lock.unlock()
+            sem.signal()
+        }
+        guard sem.wait(timeout: .now() + seconds) == .success else { return nil }
+        box.lock.lock(); defer { box.lock.unlock() }
+        return box.value
+    }
+
+    final class Box<T> {
+        let lock = NSLock()
+        var value: T?
     }
 }
 

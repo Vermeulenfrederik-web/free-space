@@ -72,7 +72,9 @@ enum NetFinder {
     /// Het hele netwerk afzoeken. Duurt hoogstens een halve minuut.
     static func search(extra: [String] = []) -> [[String: Any]] {
         var bases: [URL] = []
-        for s in extra + ["homeassistant.local", "homeassistant"] { bases += Welcome.candidates(s) }
+        // Home Assistant meldt zich zelf op het netwerk (Bonjour), ook als hij in een ander deel van het netwerk zit
+        let bonjour = BonjourFinder().find(type: "_home-assistant._tcp.", timeout: 3)
+        for s in extra + bonjour + ["homeassistant.local", "homeassistant"] { bases += Welcome.candidates(s) }
         for h in hostsToScan() { if let u = URL(string: "http://\(h):8099") { bases.append(u) } }
         var seen = Set<String>()
         bases = bases.filter { seen.insert($0.absoluteString).inserted }
@@ -132,5 +134,49 @@ enum NetFinder {
         let theirs = Set((r["disk_names"] as? [String]) ?? [])
         if !mine.isEmpty && Double(mine.intersection(theirs).count) >= Double(mine.count) * 0.5 { return 1 }
         return 0
+    }
+}
+
+
+/// Home Assistant zoeken via Bonjour: geeft namen (homeassistant.local) en IP-adressen terug.
+final class BonjourFinder: NSObject, NetServiceBrowserDelegate, NetServiceDelegate {
+    private let browser = NetServiceBrowser()
+    private var services: [NetService] = []
+    private var hosts: [String] = []
+
+    /// Wacht hoogstens `timeout` seconden. Moet buiten de hoofdthread draaien.
+    func find(type: String, timeout: TimeInterval) -> [String] {
+        browser.delegate = self
+        browser.searchForServices(ofType: type, inDomain: "local.")
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.1))
+        }
+        browser.stop()
+        services.forEach { $0.stop() }
+        var seen = Set<String>()
+        return hosts.filter { seen.insert($0).inserted }
+    }
+
+    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
+        services.append(service)
+        service.delegate = self
+        service.resolve(withTimeout: 2.5)
+    }
+
+    func netServiceDidResolveAddress(_ sender: NetService) {
+        if let h = sender.hostName {
+            hosts.append(h.hasSuffix(".") ? String(h.dropLast()) : h)
+        }
+        for a in sender.addresses ?? [] {
+            let ip: String? = a.withUnsafeBytes { (raw: UnsafeRawBufferPointer) -> String? in
+                guard let base = raw.baseAddress, raw.count >= MemoryLayout<sockaddr_in>.size else { return nil }
+                let sa = base.assumingMemoryBound(to: sockaddr.self)
+                guard sa.pointee.sa_family == UInt8(AF_INET) else { return nil }
+                let sin = base.assumingMemoryBound(to: sockaddr_in.self)
+                return NetFinder.ipString(UInt32(bigEndian: sin.pointee.sin_addr.s_addr))
+            }
+            if let ip = ip { hosts.append(ip) }
+        }
     }
 }

@@ -608,7 +608,13 @@ function ejectBtn(d){
   return inMacApp() && d.kind !== 'intern' && diskMounted(d.name) ? `<button class="ej" data-ej="${esc(d.name)}" title="${esc(d.name)} uitwerpen">${EJECT}</button>` : '';
 }
 // in de browser: de Mac-app meldt welke schijf aan welke Mac hangt
-const presentMac = d => !inMacApp() && d.online_mac ? d.online_mac : null;
+// aan welke andere Mac hangt deze schijf? (in de app: niet deze Mac zelf, en ook als de catalogus een kopie op de Mac is)
+const presentMac = d => {
+  if(!inMacApp()) return d.online_mac || null;
+  if(diskMounted(d.name)) return null;
+  const me = (window.__scPrefs || {}).mac;
+  return (window.__scOthers || {})[d.name] || (d.online_mac && d.online_mac !== me ? d.online_mac : null) || null;
+};
 // hoe vol een kaart is: live als ze in de Mac zit, anders van bij het inlezen
 function cardFill(d){
   const v = (window.__scVolumes || []).find(x => x.name === d.name);
@@ -637,7 +643,7 @@ function diskCard(d){
   }
   const used = d.capacity ? Math.min(100, (d.total_size||0) / d.capacity * 100) : 0;
   const free = d.capacity ? Math.max(d.capacity - (d.total_size||0), 0) : null;
-  return `<div class="disk ${S.disk && S.disk.id===d.id ? 'sel':''}" data-id="${d.id}">
+  return `<div class="disk ${S.disk && S.disk.id===d.id ? 'sel':''}" data-id="${d.id}" data-other="${presentMac(d) ? 1 : 0}">
     <div class="top"><span class="dot ${d.online || presentMac(d) ? 'on' : ''}"></span><span class="nm">${esc(d.name)}</span><span style="color:var(--dim);font-size:11.5px">${d.capacity ? fmtBytes(d.capacity) : ''}</span>${thumbBtn(d)}${ejectBtn(d)}</div>
     ${presentMac(d) ? `<div class="status" style="color:var(--ok);margin:-2px 0 4px">aan ${esc(presentMac(d))}</div>` : ''}
     <div class="bar">${d.capacity ? `<i style="width:${used}%;${used>90?'background:var(--warn)':''}"></i>` : ''}</div>
@@ -2858,7 +2864,7 @@ const OB_STEP = {
       We stellen in een paar stappen in hoe jij werkt. Alles kan je later nog wijzigen.</p>
       <div class="ob-choices">
         <button class="ob-choice" id="obNew">${OB_IC.new}<b>Nieuw beginnen</b><span>${app ? 'Alleen op deze Mac, of je zet zelf een team op met Home Assistant of een server.' : 'Je stelt in hoe jullie projectmappen heten en wat erin zit.'}</span></button>
-        ${app ? `<button class="ob-choice" id="obJoin">${OB_IC.join}<b>Aansluiten bij een team</b><span>Een collega gebruikt Free Space al. Je neemt de instellingen van het team over.</span></button>`
+        ${app ? `<button class="ob-choice" id="obJoin">${OB_IC.join}<b>Bestaande catalogus openen</b><span>Op Home Assistant of een server, bv. van je team. Free Space zoekt hem zelf op het netwerk.</span></button>`
               : `<button class="ob-choice" id="obSkipAll">${OB_IC.solo}<b>Meteen beginnen</b><span>Met de standaardinstellingen. Je kan dit later nog instellen onderaan de pagina.</span></button>`}
       </div>
       <div class="ob-nav"><div class="spacer"></div><button class="skip" id="obLater">Later instellen</button></div>`;
@@ -2937,8 +2943,8 @@ const OB_STEP = {
     const list = found == null ? '<div class="ob-msg busy">Zoeken op het netwerk…</div>'
       : found.length ? '<div class="ob-found">' + found.map((f, i) => `<button data-f="${i}">${OB_IC.team}<div><b>${esc(f.team && f.team.team_name || f.name || 'Free Space')}</b><small>${esc(f.url)}</small></div></button>`).join('') + '</div>'
       : '<p class="sub" style="margin:0">Niets gevonden op dit netwerk. Vul het adres hieronder in.</p>';
-    return `<h2>Aansluiten bij een team</h2>
-      <p class="sub">Kies het team, of vul het adres in dat je van je collega kreeg.</p>
+    return `<h2>Bestaande catalogus openen</h2>
+      <p class="sub">Kies de catalogus die Free Space vond, of vul het adres in, bv. dat van je collega.</p>
       ${list}
       <label class="l">Adres</label>
       <div class="ob-inline"><input type="text" id="obUrl" value="${esc(OB.url)}" placeholder="bv. homeassistant.local of 192.168.1.20"><button class="btn" id="obTest">Verbinden</button></div>
@@ -2946,9 +2952,10 @@ const OB_STEP = {
   },
   joinSum(){
     const t = (OB.probe && OB.probe.team) || {};
-    return `<h2>${esc(t.team_name || OB.teamName || 'Team')}</h2>
-      <p class="sub">Je neemt de instellingen van het team over. Verandert iemand ze later, dan krijg jij ze automatisch.</p>
-      ${obSummary(Object.assign({}, t, {mode: 'team', url: OB.url}))}
+    return `<h2>${esc(t.team_name || OB.teamName || 'Bestaande catalogus')}</h2>
+      <p class="sub">${t.configured ? 'Je neemt de instellingen van het team over. Verandert iemand ze later, dan krijg jij ze automatisch.'
+        : 'Je sluit aan bij deze catalogus. Het team heeft nog geen eigen projectinstellingen, dus je gebruikt voorlopig de standaard. Dat kan later via Teaminstellingen.'}</p>
+      ${obSummary(Object.assign({}, t.configured ? t : TEAM_DEF, {mode: 'team', url: OB.url}))}
       <label class="ob-tog" style="margin-top:8px"><input type="checkbox" id="obOffline" ${OB.offline ? 'checked' : ''}><div><b>Ook zonder verbinding</b><span>Een kopie van de catalogus op deze Mac, zodat je ook onderweg kan zoeken.</span></div></label>
       <div class="ob-msg" id="obMsg"></div>` + obNav('Aansluiten');
   },
@@ -3090,6 +3097,8 @@ function obProbeResult(r){
   }
   if(r.team && r.team.configured){
     obMsg(`Dit team is al ingesteld${r.team.team_name ? ': ' + r.team.team_name : ''}. Je sluit aan met hun instellingen.`, 'ok');
+  } else if((r.disks || 0) > 0){
+    obMsg(`Deze catalogus bestaat al${nd}. Je sluit erbij aan.`, 'ok');
   } else {
     obMsg(`Verbonden${nd}.`, 'ok');
   }
@@ -3101,25 +3110,19 @@ function obFindResult(list){
   OB.found = list || [];
   if(obSteps()[OB.step] === 'find') obRender();
 }
-// Nieuw team op een catalogus die al ingesteld is: gewoon aansluiten
+// Nieuw team op een catalogus die al bestaat (ingesteld, of met schijven erin): gewoon aansluiten
 function obAfterProbeNew(){
   const r = OB.probe;
-  if(r && r.team && r.team.configured){
+  if(r && ((r.team && r.team.configured) || (r.disks || 0) > 0)){
     OB.teamName = OB.teamName || r.team.team_name || '';
     OB.path = 'join'; OB.step = obSteps().indexOf('joinSum'); obRender(); return;
   }
   obGo(1);
 }
 function obAfterProbeJoin(){
+  // aansluiten vraagt nooit naar projectmappen: die horen bij het team (of de standaard als het team nog niets instelde)
   const r = OB.probe;
-  if(r && r.team && !r.team.configured){
-    // dit team heeft nog geen instellingen: nu instellen
-    OB.mode = 'team'; OB.teamName = OB.teamName || '';
-    OB.path = 'new';
-    OB.step = obSteps().indexOf(OB.user && OB.mac ? 'names' : 'who');
-    obRender(); return;
-  }
-  OB.teamName = (r.team && r.team.team_name) || '';
+  OB.teamName = (r && r.team && r.team.team_name) || OB.teamName || '';
   obGo(1);
 }
 // "Overnemen uit een bestaand project": de app geeft de mappen terug
