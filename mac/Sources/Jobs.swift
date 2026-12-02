@@ -112,6 +112,16 @@ final class Jobs {
         }
     }
 
+    /// Vrije plaats op het volume van deze map. macOS geeft bij externe schijven en kaarten (exFAT) voor
+    /// "important usage" soms 0 terug; daarom de grootste van de twee waarden nemen.
+    static func freeSpace(_ url: URL) -> Int64? {
+        let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        let a = v?.volumeAvailableCapacityForImportantUsage ?? 0
+        let b = Int64(v?.volumeAvailableCapacity ?? 0)
+        if v == nil { return nil }
+        return max(a, b)
+    }
+
     /// Schijven die nu aangesloten zijn en in aanmerking komen (voor het menu).
     static func mountedDisks() -> [URL] {
         let keys: [URLResourceKey] = [.volumeIsInternalKey, .volumeIsLocalKey, .volumeIsReadOnlyKey,

@@ -401,8 +401,8 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
         var names = vols.map(nameOf)
         if let mac = Prefs.macName { names.append(mac) }        // deze Mac zelf is altijd "aangesloten"
         let infos: [[String: Any]] = vols.map { u in
-            let v = try? u.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey])
-            return ["name": nameOf(u), "free": v?.volumeAvailableCapacityForImportantUsage ?? 0, "total": v?.volumeTotalCapacity ?? 0]
+            let v = try? u.resourceValues(forKeys: [.volumeTotalCapacityKey])
+            return ["name": nameOf(u), "free": Jobs.freeSpace(u) ?? 0, "total": v?.volumeTotalCapacity ?? 0]
         }
         let cid = CatalogStore.shared.selectedID
         let dests: [[String: Any]] = Prefs.showDest ? Prefs.dests.filter { $0.catalogID == cid }.map { ["id": $0.id, "name": $0.name] } : []

@@ -181,8 +181,7 @@ final class Offload {
             let total = srcs.reduce(Int64(0)) { $0 + $1.size }
             let firstDest = destFor(FileInfo(mtime: srcs[0].mtimeSec))
             try? FileManager.default.createDirectory(at: firstDest, withIntermediateDirectories: true)
-            if let free = try? firstDest.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
-               free < total {
+            if let free = Jobs.freeSpace(firstDest), free > 0, free < total {
                 DispatchQueue.main.async { win.close() }
                 return self.alert("Te weinig plaats", "Er is \(Jobs.bytes(free)) vrij, maar je selectie is \(Jobs.bytes(total)).")
             }
