@@ -111,6 +111,12 @@ CREATE TABLE IF NOT EXISTS ratings(
 CREATE TABLE IF NOT EXISTS project_meta(
   name_lc TEXT PRIMARY KEY, keep_until REAL, fav INTEGER DEFAULT 0, tags TEXT DEFAULT '', updated REAL
 );
+CREATE TABLE IF NOT EXISTS team_settings(
+  key TEXT PRIMARY KEY, value TEXT, updated REAL, by TEXT
+);
+CREATE TABLE IF NOT EXISTS catalog_meta(
+  key TEXT PRIMARY KEY, value TEXT
+);
 """
 
 _db_lock = threading.Lock()
@@ -631,18 +637,87 @@ import datetime
 import re
 
 PROJECT_RE = re.compile(r"^(\d{2})(\d{2})(\d{2})")
+PROJECT_RE_ISO = re.compile(r"^((?:19|20)\d{2})-(\d{2})-(\d{2})")
+PROJECT_RE_8 = re.compile(r"^((?:19|20)\d{2})(\d{2})(\d{2})(?!\d)")
 
 
 def project_date(name):
-    """yymmdd aan het begin van de naam -> 'yyyy-mm-dd', of None als het geen geldige datum is."""
-    m = PROJECT_RE.match(name)
-    if not m:
-        return None
-    yy, mm, dd = (int(x) for x in m.groups())
+    """Datum aan het begin van de naam -> 'yyyy-mm-dd', of None als het geen geldige datum is.
+
+    Herkent yymmdd (260730_project), yyyymmdd (20260730_project) en yyyy-mm-dd (2026-07-30 project)."""
+    for rx, century in ((PROJECT_RE_ISO, 0), (PROJECT_RE_8, 0), (PROJECT_RE, 2000)):
+        m = rx.match(name)
+        if not m:
+            continue
+        y, mm, dd = (int(x) for x in m.groups())
+        try:
+            return datetime.date(century + y, mm, dd).isoformat()
+        except ValueError:
+            continue
+    return None
+
+
+# ---------------------------------------------------------------- teaminstellingen
+
+TEAM_DEFAULTS = {
+    "configured": False,
+    "team_name": "",
+    "date_format": "yymmdd",          # yymmdd, yyyymmdd of yyyy-mm-dd
+    "sep": "_",                        # tussen datum en naam: "_", " " of " - "
+    "templates": {
+        "video": {"folders": ["00_RENDER", "01_PROJECT", "02_MEDIA", "03_MUSIC", "04_ASSETS"], "media": "02_MEDIA"},
+        "foto": {"folders": ["00_FOTO_EXPORTS", "01_LR_CATALOG", "02_RAW_FOTOS"], "media": "02_RAW_FOTOS"},
+    },
+    "keep_years": 0,                   # 0 = geen standaard bewaartermijn
+}
+
+
+def catalog_id(con):
+    """Vaste naam van deze catalogus. Zo herkent de app haar terug, ook als Home Assistant een ander adres krijgt."""
+    r = con.execute("SELECT value FROM catalog_meta WHERE key='id'").fetchone()
+    if r:
+        return r[0]
+    import uuid
     try:
-        return datetime.date(2000 + yy, mm, dd).isoformat()
-    except ValueError:
-        return None
+        with _db_lock:
+            con.execute("INSERT OR IGNORE INTO catalog_meta(key, value) VALUES ('id', ?)", (uuid.uuid4().hex,))
+            con.commit()
+        return con.execute("SELECT value FROM catalog_meta WHERE key='id'").fetchone()[0]
+    except sqlite3.Error:
+        return ""          # alleen-lezen kopie zonder vaste naam
+
+
+def get_team(con):
+    """Instellingen die voor iedereen in deze catalogus gelden (projectnamen, mapstructuur, bewaartermijn)."""
+    out = json.loads(json.dumps(TEAM_DEFAULTS))
+    meta = {}
+    for r in con.execute("SELECT key, value, updated, by FROM team_settings"):
+        try:
+            out[r["key"]] = json.loads(r["value"])
+        except ValueError:
+            continue
+        meta[r["key"]] = {"updated": r["updated"], "by": r["by"]}
+    out["_meta"] = meta
+    return out
+
+
+def set_team(con, settings, by=""):
+    allowed = set(TEAM_DEFAULTS)
+    now = time.time()
+    with _db_lock:
+        for k, v in (settings or {}).items():
+            if k not in allowed:
+                continue
+            if k == "date_format" and v not in ("yymmdd", "yyyymmdd", "yyyy-mm-dd"):
+                continue
+            if k == "sep" and v not in ("_", " ", " - ", "-"):
+                continue
+            if k == "keep_years":
+                v = max(0, min(50, int(v or 0)))
+            con.execute("INSERT OR REPLACE INTO team_settings(key, value, updated, by) VALUES (?,?,?,?)",
+                        (k, json.dumps(v), now, (by or "")[:80]))
+        con.commit()
+    return get_team(con)
 
 
 def aggregate(con, disk_id, backup=False):
@@ -701,12 +776,13 @@ def refresh_backups(con):
 
 
 def scan_projects(con, disk_id, ts=None):
-    """Zoekt projectmappen (naam begint met 6 cijfers) en werkt de tijdlijn bij."""
+    """Zoekt projectmappen (naam begint met een datum) en werkt de tijdlijn bij."""
     ts = ts or time.time()
     disk = con.execute("SELECT name FROM disks WHERE id=?", (disk_id,)).fetchone()
     disk_name = disk["name"] if disk else "?"
     rows = con.execute("SELECT name, path, size, desc_files FROM entries WHERE disk_id=? AND is_dir=1 "
-                       "AND parent_id IS NOT NULL AND name GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]*' "
+                       "AND parent_id IS NOT NULL AND (name GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]*' "
+                       "OR name GLOB '[12][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*') "
                        "ORDER BY length(path)", (disk_id,)).fetchall()
     found, kept = {}, []
     for r in rows:
@@ -732,8 +808,8 @@ def scan_projects(con, disk_id, ts=None):
             if not old["present"]:
                 con.execute("INSERT INTO project_events(name_lc,disk_id,disk_name,ts,kind,size) VALUES (?,?,?,?,?,?)",
                             (key, disk_id, disk_name, ts, "terug", r["size"]))
-            con.execute("UPDATE projects SET name=?, path=?, present=1, last_seen=?, gone_at=NULL, size=?, files=? "
-                        "WHERE id=?", (r["name"], r["path"], ts, r["size"], r["desc_files"], old["id"]))
+            con.execute("UPDATE projects SET name=?, pdate=?, path=?, present=1, last_seen=?, gone_at=NULL, size=?, files=? "
+                        "WHERE id=?", (r["name"], project_date(r["name"]), r["path"], ts, r["size"], r["desc_files"], old["id"]))
     for key, old in existing.items():
         if key not in found and old["present"]:
             con.execute("UPDATE projects SET present=0, gone_at=? WHERE id=?", (ts, old["id"]))

@@ -9,6 +9,7 @@ let appVersion = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var main: MainWindowController!
     private var statusItem: NSStatusItem?
+    private var pendingInvite: String?
     private let catalogMenu = NSMenu(title: "Catalogus")
 
     func applicationDidFinishLaunching(_ note: Notification) {
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         OwnServer.shared.startAll()
         main = MainWindowController()
         main.showWindow(nil)
+        if let inv = pendingInvite { pendingInvite = nil; main.pendingJoin = inv }
         buildStatusItem()
         NSApp.activate(ignoringOtherApps: true)
 
@@ -34,6 +36,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Uitnodigingslink: freespace://join?url=http://...
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for u in urls where u.scheme?.lowercased() == "freespace" {
+            let c = URLComponents(url: u, resolvingAgainstBaseURL: false)
+            guard let addr = c?.queryItems?.first(where: { $0.name == "url" })?.value, !addr.isEmpty else { continue }
+            appLog("Uitnodiging geopend: \(addr)")
+            if main == nil { pendingInvite = addr } else { main.showWelcome(join: addr) }
+        }
+    }
+
+    // MARK: welkomstscherm, team en uitnodigen
+
+    @objc private func teamSettings() {
+        if let c = CatalogStore.shared.selected, c.isLocalOnly == false, main.isOnline == false {
+            let a = NSAlert()
+            a.messageText = "Niet verbonden"
+            a.informativeText = "De teaminstellingen staan in de catalogus \(c.name). Verbind eerst, en probeer dan opnieuw."
+            a.runModal()
+            return
+        }
+        main.editTeam()
+    }
+
+    @objc private func showWelcomeAgain() { main.showWelcome() }
+
+    @objc private func inviteColleague() {
+        guard let c = CatalogStore.shared.selected else { return }
+        if c.isLocalOnly {
+            let a = NSAlert()
+            a.messageText = "Deze catalogus staat alleen op deze Mac"
+            a.informativeText = "Collega's kunnen alleen aansluiten bij een catalogus op Home Assistant of op een server. Kies er een in het menu Catalogus, of zet een team op via Welkomstscherm opnieuw tonen."
+            a.runModal()
+            return
+        }
+        guard let base = c.baseURL?.absoluteString else { return }
+        var comps = URLComponents()
+        comps.scheme = "freespace"
+        comps.host = "join"
+        comps.queryItems = [URLQueryItem(name: "url", value: base), URLQueryItem(name: "name", value: c.name)]
+        let link = comps.url?.absoluteString ?? base
+        let text = "Doe mee met \(c.name) in Free Space.\n\n1. Download Free Space: https://github.com/Vermeulenfrederik-web/free-space/releases/latest\n2. Klik daarna op deze link: \(link)\n\nWerkt de link niet? Kies in Free Space \"Aansluiten bij een team\" en vul dit adres in: \(base)"
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        let a = NSAlert()
+        a.messageText = "Uitnodiging gekopieerd"
+        a.informativeText = "Plak ze in een mail of bericht aan je collega. Je collega moet op hetzelfde netwerk zitten als \(c.name).\n\n\(text)"
+        a.addButton(withTitle: "OK")
+        a.runModal()
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showWindow()
@@ -240,6 +292,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(it)
         }
         menu.addItem(.separator())
+        if let c = store.selected, !c.isLocalOnly {
+            let it = NSMenuItem(title: "\(c.name) zoeken op het netwerk…", action: #selector(MainWindowController.searchAddress), keyEquivalent: "")
+            it.target = main
+            menu.addItem(it)
+        }
         if let c = store.selected, c.keepLocal {
             menu.addItem(withTitle: "\(c.name) nu doorgeven en bijwerken", action: #selector(syncNow), keyEquivalent: withShortcuts ? "s" : "").target = self
         }
@@ -405,6 +462,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else if r == .alertThirdButtonReturn {
             Prefs.setTemplate("video", folders: nil, media: "")
             Prefs.setTemplate("foto", folders: nil, media: "")
+        } else { return }
+        // ook voor het team, als de geopende catalogus teaminstellingen heeft
+        let now = Prefs.templates
+        let video: [String: Any] = ["folders": now["video"]?.folders ?? [], "media": now["video"]?.media ?? ""]
+        let foto: [String: Any] = ["folders": now["foto"]?.folders ?? [], "media": now["foto"]?.media ?? ""]
+        let tpl: [String: Any] = ["video": video, "foto": foto]
+        if let d = try? JSONSerialization.data(withJSONObject: tpl), let js = String(data: d, encoding: .utf8) {
+            main.runJS("if(typeof S !== 'undefined' && S.team && S.team.configured) api('/api/team', {settings: {templates: \(js)}, by: localStorage.getItem('user') || ''}).then(t => { S.team = t; });")
         }
     }
 
@@ -524,6 +589,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let app = sub("Free Space")
         app.addItem(withTitle: "Over Free Space", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(.separator())
+        app.addItem(withTitle: "Teaminstellingen…", action: #selector(teamSettings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: "Collega uitnodigen…", action: #selector(inviteColleague), keyEquivalent: "").target = self
+        app.addItem(withTitle: "Welkomstscherm opnieuw tonen", action: #selector(showWelcomeAgain), keyEquivalent: "").target = self
         app.addItem(.separator())
         app.addItem(withTitle: "Verberg Free Space", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(.separator())

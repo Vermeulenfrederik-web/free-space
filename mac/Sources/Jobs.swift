@@ -352,7 +352,7 @@ final class Jobs {
     }
 
     private func dailyCheck() {
-        guard Prefs.macDaily, !running, Jobs.onACPower() else { return }
+        guard Prefs.macDaily, Prefs.welcomed, !running, Jobs.onACPower() else { return }
         if let last = Prefs.lastMacIndex, Date().timeIntervalSince(last) < 20 * 3600 { return }
         indexMac(manual: false)
     }

@@ -18,6 +18,8 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
     /// In de catalogus die nu open staat mag geschreven worden (Home Assistant zelf, of de werkkopie op deze Mac).
     var isOnline: Bool { mode == .online || mode == .local }
     private var pendingCardJS: String?
+    /// Adres uit een uitnodigingslink, voor het welkomstscherm.
+    var pendingJoin: String?
     private var probeTimer: Timer?
     /// Is Home Assistant van de geopende catalogus nu bereikbaar? (nil: nog niet gekeken)
     private var haUp: Bool? = nil
@@ -206,6 +208,7 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
                 self.haUp = ok
                 if ok {
                     self.mode = .online
+                    NetFinder.remember(c)                               // om hem terug te vinden als het adres verandert
                     if c.keepLocal { SyncManager.shared.sync(c) }      // eerste kopie maken; daarna verder op de Mac
                     // de pagina uit de app zelf tonen; /api gaat door naar Home Assistant
                     ProxyServer.shared.start(c) { [weak self] u in
@@ -219,8 +222,10 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
                     self.mode = .unreachable
                     self.activeURL = nil
                     self.showMessage("\(c.name) is niet bereikbaar",
-                                     c.keepLocal ? "Home Assistant (\(c.url)) antwoordt niet, en er staat nog geen kopie op deze Mac. Die wordt gemaakt zodra je verbonden bent."
-                                                 : "Home Assistant (\(c.url)) antwoordt niet. Zit je op het juiste netwerk? Deze catalogus wordt niet op deze Mac bewaard.")
+                                     (c.keepLocal ? "Home Assistant (\(c.url)) antwoordt niet, en er staat nog geen kopie op deze Mac. Die wordt gemaakt zodra je verbonden bent."
+                                                  : "Home Assistant (\(c.url)) antwoordt niet. Zit je op het juiste netwerk? Deze catalogus wordt niet op deze Mac bewaard.")
+                                     + "\n\nKreeg Home Assistant misschien een ander adres? Dan kan de app het zoeken.",
+                                     search: true)
                 }
                 self.updateStatus()
             }
@@ -263,6 +268,7 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
                 let was = self.haUp
                 self.haUp = ok
                 if ok {
+                    if was != true { NetFinder.remember(c) }
                     if self.mode == .unreachable { self.connect(); return }
                     if c.keepLocal && was != true {
                         appLog("\(c.name): Home Assistant bereikbaar, wijzigingen doorgeven en catalogus ophalen")
@@ -355,7 +361,7 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
         (NSApp.delegate as? AppDelegate)?.updateStatusItem()
     }
 
-    private func showMessage(_ title: String, _ text: String) {
+    private func showMessage(_ title: String, _ text: String, search: Bool = false) {
         func esc(_ t: String) -> String {
             let a: String = t.replacingOccurrences(of: "&", with: "&amp;")
             return a.replacingOccurrences(of: "<", with: "&lt;")
@@ -365,9 +371,10 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
         body{background:#0f1115;color:#e6e8eb;font:14px -apple-system,system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}
         .b{max-width:520px;padding:28px;border:1px solid #2a2f37;border-radius:12px;background:#161a20}
         h2{margin:0 0 10px;font-size:18px} p{color:#9aa3ad;line-height:1.5;white-space:pre-wrap}
-        button{background:#f5a524;color:#111;border:0;border-radius:8px;padding:9px 16px;font-weight:600;cursor:pointer;margin-top:8px}
+        button{background:#2ECDD8;color:#062a2e;border:0;border-radius:8px;padding:9px 16px;font-weight:600;cursor:pointer;margin:8px 8px 0 0}
+        button.s{background:#2a2f37;color:#e6e8eb}
         </style></head><body><div class="b"><h2>\(esc(title))</h2><p>\(esc(text))</p>
-        <button onclick="window.webkit.messageHandlers.app.postMessage('retry')">Opnieuw proberen</button></div></body></html>
+        <button onclick="window.webkit.messageHandlers.app.postMessage('retry')">Opnieuw proberen</button>\(search ? "<button class=\"s\" onclick=\"window.webkit.messageHandlers.app.postMessage({cmd:'netSearch'})\">Automatisch zoeken</button>" : "")</div></body></html>
         """
         web.loadHTMLString(html, baseURL: nil)
     }
@@ -397,8 +404,13 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
             return s
         }
         lastThumbs = js(ThumbJobs.shared.pageState())
+        var prefs: [String: Any] = ["first": !Prefs.welcomed, "user": Prefs.userName ?? "", "mac": Prefs.macName ?? "",
+                                    "autoIndex": Prefs.autoIndex, "autoCard": Prefs.autoCard]
+        if let t = Prefs.pendingTeam { prefs["pendingTeam"] = t }
+        if let j = pendingJoin { prefs["join"] = j }          // de pagina meldt obJoinSeen als ze het heeft
         let code = "window.__scApp = true; window.__scMounted = \(js(names)); window.__scVolumes = \(js(infos)); window.__scThumbs = \(lastThumbs); "
-            + "window.__scDest = \(js(dests)); if(window.__scApply) window.__scApply(); if(window.loadDisks) loadDisks();"
+            + "window.__scDest = \(js(dests)); window.__scPrefs = \(js(prefs)); if(window.__scApply) window.__scApply(); if(window.loadDisks) loadDisks(); "
+            + "if(window.obNative) obNative();"
         web.evaluateJavaScript(code, completionHandler: nil)
     }
 
@@ -432,6 +444,9 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
                 if ThumbJobs.shared.isBusy(n) { ThumbJobs.shared.stop(n) } else { ThumbJobs.shared.start(n) }
                 return
             }
+            if let cmd = dict["cmd"] as? String, cmd.hasPrefix("ob") || cmd == "team" { Welcome.handle(cmd, dict, window: self); return }
+            if dict["cmd"] as? String == "netSearch" { searchAddress(); return }
+            if dict["cmd"] as? String == "useAddress", let u = dict["url"] as? String { useAddress(u); return }
             if dict["cmd"] as? String == "context" { showContextMenu(dict) } else { Offload.shared.handle(dict) }
         }
     }
@@ -510,7 +525,9 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
         }
         appLog("\(disk): map \(old) hernoemd naar \(new)")
         // projectgegevens meenemen naar de nieuwe naam
-        let isProject = { (s: String) in s.count >= 6 && s.prefix(6).allSatisfy(\.isNumber) }
+        let isProject = { (s: String) in
+            (s.count >= 6 && s.prefix(6).allSatisfy(\.isNumber)) || s.range(of: "^(19|20)[0-9]{2}-[0-9]{2}-[0-9]{2}", options: .regularExpression) != nil
+        }
         if isProject(old), let base = activeURL {
             DispatchQueue.global().async { _ = try? API.post(base, "api/project_rename", ["old": old, "new": new]) }
         }
@@ -582,6 +599,108 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
     }
 
     func runJS(_ js: String) { web.evaluateJavaScript(js, completionHandler: nil) }
+
+    // MARK: Home Assistant kreeg een ander adres
+
+    /// Het netwerk afzoeken naar de geopende catalogus.
+    @objc func searchAddress() {
+        guard let c = CatalogStore.shared.selected, !c.isLocalOnly else { return }
+        window?.makeKeyAndOrderFront(nil)
+        mode = .unreachable
+        activeURL = nil
+        updateStatus()
+        web.loadHTMLString(Self.page("""
+            <h2>\(Self.esc(c.name)) zoeken</h2><p>De app kijkt naar Home Assistant op het netwerk en naar elk adres in dit netwerk. Dit duurt hoogstens een halve minuut.</p>
+            <div class="spin"></div>
+            """), baseURL: nil)
+        DispatchQueue.global().async {
+            let found = NetFinder.search()
+            DispatchQueue.main.async { self.showFound(c, found) }
+        }
+    }
+
+    private func showFound(_ c: Catalog, _ found: [[String: Any]]) {
+        guard CatalogStore.shared.selectedID == c.id, mode == .unreachable else { return }
+        let ranked = found.map { ($0, NetFinder.score(c, $0)) }.sorted { $0.1 > $1.1 }
+        let retry = "<button onclick=\"window.webkit.messageHandlers.app.postMessage('retry')\">Opnieuw proberen</button>"
+            + "<button class=\"s\" onclick=\"window.webkit.messageHandlers.app.postMessage({cmd:'netSearch'})\">Opnieuw zoeken</button>"
+        if ranked.isEmpty {
+            web.loadHTMLString(Self.page("""
+                <h2>Niets gevonden</h2><p>Er staat geen Free Space op dit netwerk. Zit je op het juiste netwerk, en staat Home Assistant aan?
+                Je kan het adres ook zelf invullen via het menu Catalogus › \(Self.esc(c.name)) bewerken.</p>\(retry)
+                """), baseURL: nil)
+            return
+        }
+        var rows = ""
+        for (r, sc) in ranked {
+            let url = r["url"] as? String ?? ""
+            let names = (r["disk_names"] as? [String]) ?? []
+            let team = ((r["team"] as? [String: Any])?["team_name"] as? String) ?? ""
+            let badge = sc == 2 ? "<span class=\"ok\">Dit is \(Self.esc(c.name))</span>" : sc == 1 ? "<span class=\"mb\">Lijkt op \(Self.esc(c.name))</span>" : ""
+            let sample = names.prefix(4).map { Self.esc($0) }.joined(separator: ", ") + (names.count > 4 ? " …" : "")
+            let safe = url.filter { !"'\"\\<>&".contains($0) }
+            let js = "window.webkit.messageHandlers.app.postMessage({cmd:'useAddress',url:'\(safe)'})"
+            rows += """
+                <div class="f"><div class="t"><b>\(Self.esc(team.isEmpty ? "Free Space" : team))</b>\(badge)</div>
+                <code>\(Self.esc(url))</code><small>\(names.count) \(names.count == 1 ? "schijf" : "schijven")\(sample.isEmpty ? "" : ": " + sample)</small>
+                <button onclick="\(js)">Dit adres gebruiken</button></div>
+                """
+        }
+        let intro = ranked.first?.1 == 2 ? "Gevonden. Klopt het, kies dan het adres en de app verbindt opnieuw."
+            : "Kijk aan de schijven welke \(Self.esc(c.name)) is, en kies dat adres."
+        web.loadHTMLString(Self.page("<h2>\(Self.esc(c.name)) gevonden?</h2><p>\(intro)</p>\(rows)<div style=\"margin-top:6px\">\(retry)</div>"), baseURL: nil)
+    }
+
+    /// Het nieuwe adres bewaren voor de geopende catalogus en opnieuw verbinden.
+    private func useAddress(_ url: String) {
+        guard var c = CatalogStore.shared.selected else { return }
+        appLog("\(c.name): nieuw adres \(url) (was \(c.url))")
+        c.url = url
+        CatalogStore.shared.update(c)
+        rebuildPopup()
+        connect()
+    }
+
+    private static func esc(_ t: String) -> String {
+        t.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: "\"", with: "&quot;")
+    }
+
+    private static func page(_ body: String) -> String {
+        """
+        <html><head><meta charset="utf-8"><style>
+        body{background:#0f1115;color:#e6e8eb;font:14px -apple-system,system-ui;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+        .b{width:560px;max-width:92vw;padding:28px;border:1px solid #2a2f37;border-radius:12px;background:#161a20}
+        h2{margin:0 0 10px;font-size:18px} p{color:#9aa3ad;line-height:1.5}
+        button{background:#2ECDD8;color:#062a2e;border:0;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer;margin:8px 8px 0 0}
+        button.s{background:#2a2f37;color:#e6e8eb}
+        .f{border:1px solid #2a2f37;border-radius:10px;padding:12px 14px;margin:10px 0;background:#1b2028}
+        .f .t{display:flex;gap:10px;align-items:center} .f code{display:block;color:#9aa3ad;font:12px ui-monospace,Menlo;margin:4px 0}
+        .f small{display:block;color:#7d8590}
+        .ok{background:#0f2e22;color:#9be8c4;border:1px solid #1d5a41;border-radius:99px;padding:2px 9px;font-size:12px}
+        .mb{background:#2e2a12;color:#f0d98c;border:1px solid #5a4f1d;border-radius:99px;padding:2px 9px;font-size:12px}
+        .spin{width:26px;height:26px;border:3px solid #2a2f37;border-top-color:#2ECDD8;border-radius:50%;animation:r 1s linear infinite;margin-top:10px}
+        @keyframes r{to{transform:rotate(360deg)}}
+        </style></head><body><div class="b">\(body)</div></body></html>
+        """
+    }
+
+    /// Het welkomstscherm tonen (ook om opnieuw in te stellen), eventueel meteen om aan te sluiten bij een team.
+    func showWelcome(join: String? = nil) {
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        if let j = join {
+            pendingJoin = j
+            pushMounted()          // geeft het adres door; de pagina opent dan "Aansluiten bij een team"
+        } else {
+            runJS("if(window.obShow) obShow('new');")
+        }
+    }
+
+    /// Teaminstellingen van de geopende catalogus aanpassen.
+    func editTeam() {
+        window?.makeKeyAndOrderFront(nil)
+        runJS("if(window.obEdit) obEdit();")
+    }
 
     /// Zoekvak bovenaan in de pagina activeren (Cmd+F).
     @objc func focusSearch() {

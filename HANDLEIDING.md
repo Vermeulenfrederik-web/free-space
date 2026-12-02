@@ -105,7 +105,7 @@ Steek een kaart in en Free Space toont ze meteen, in kolommen per map en met een
 
 ## 6. Projecten
 
-Free Space herkent projectmappen aan de datum vooraan (bv. `260927_Klant`).
+Free Space herkent projectmappen aan de datum vooraan: `260927_Klant`, `20260927_Klant` en `2026-09-27 Klant` werken allemaal.
 
 - **Tabblad Projecten:** alle projecten, gesorteerd op projectdatum (nieuwste bovenaan), laatst gewijzigd, grootte of naam.
 - **Rechts bij een project:**
@@ -119,7 +119,7 @@ Free Space herkent projectmappen aan de datum vooraan (bv. `260927_Klant`).
 ## 7. Miniaturen
 
 - Free Space maakt op je Mac een kleine afbeelding van elke foto en video.
-- Het werkt voor alles wat de Finder kan tonen: JPG, HEIC, RAW (CR2, CR3, ARW, NEF, DNG …), MP4, MOV, ProRes, H.265, MXF, PSD. BRAW en R3D werken als de software van Blackmagic of RED op je Mac staat.
+- Het werkt voor alles wat de Finder kan tonen: JPG, HEIC, RAW (CR2, CR3, ARW, NEF, DNG …), MP4, MOV, ProRes, H.265, MXF, PSD. Voor BRAW en R3D maakt Free Space nog geen miniaturen.
 - Bij video neemt Free Space een beeld op 10 procent van de clip, zodat je geen zwarte beelden krijgt.
 - **Starten:** het groene knopje naast een aangesloten schijf, of **Miniaturen maken** rechts. Het knopje toont hoe ver het is. Een grijs vinkje betekent dat alles klaar is.
 - Alleen bestanden zonder miniatuur worden gemaakt, dus een tweede keer gaat snel.
@@ -135,6 +135,18 @@ Op de startpagina:
 - **Mag weg:** projecten waarvan de bewaartermijn voorbij is, met hun grootte en de schijven waar ze op staan. Free Space wist zelf nooit iets.
 
 ## 9. Catalogi en werken zonder verbinding
+
+**De eerste keer: het welkomstscherm.** Bij de eerste start vraagt Free Space in een paar stappen hoe je werkt:
+- **Nieuw beginnen:** je naam en die van je Mac, alleen op deze Mac of met een team, hoe je projectmappen heten (bv. `261202_klant_project`) en welke mappen erin komen. De mappen kan je ook laten overnemen uit een bestaand project.
+- **Aansluiten bij een team:** de app zoekt Home Assistant of de server op het netwerk. Je kan ook het adres invullen of de uitnodigingslink van een collega gebruiken. Je neemt dan de instellingen van het team over.
+
+Later aanpassen: menu **Free Space › Teaminstellingen** (Cmd + ,), of onderaan de webpagina op **Instellingen**. Opnieuw beginnen kan via **Free Space › Welkomstscherm opnieuw tonen**.
+
+**Teaminstellingen** staan in de catalogus zelf, dus op Home Assistant of de server. Verandert iemand de mapstructuur, dan krijgt iedereen die automatisch.
+
+**Een collega uitnodigen:** menu **Free Space › Collega uitnodigen**. Er staat dan een bericht met een link en het adres op je klembord, klaar om te plakken in een mail of bericht.
+
+**Home Assistant kreeg een ander adres?** Op het scherm "niet bereikbaar" staat de knop **Automatisch zoeken**, en hetzelfde vind je in het menu **Catalogus › … zoeken op het netwerk**. Free Space zoekt dan in je hele netwerk en toont wat het vindt, met de namen van de schijven erbij, zodat je ziet welke de juiste is. Gebruik liefst `homeassistant.local` als adres: dat blijft werken als het IP-adres verandert.
 
 **Catalogus toevoegen** (menu Catalogus):
 - **Op deze Mac:** alleen voor jou, geen server nodig.
@@ -154,7 +166,7 @@ Je kan meerdere catalogi hebben, bv. Thuis en Werk, en bovenaan in het venster w
 In het menu van Free Space (menubalk):
 - **Kaarten automatisch inlezen** en **Schijven automatisch inlezen** aan of uit.
 - **Deze Mac:** naam en catalogus.
-- **Mapstructuren voor projecten.**
+- **Mapstructuren voor projecten.** In een team geldt dit voor iedereen.
 - **Eigen bestemmingen** voor het kopiëren van kaarten.
 - Per aangesloten schijf: automatisch inlezen en miniaturen.
 

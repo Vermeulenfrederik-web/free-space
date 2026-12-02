@@ -4,6 +4,7 @@
 
 import AppKit
 
+Prefs.markExistingUser()
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

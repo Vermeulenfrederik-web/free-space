@@ -11,7 +11,7 @@ Free Space is een gratis catalogus van al je schijven, SD-kaarten en projecten. 
 - **Alles terugvinden.** Elke schijf, kaart en map in één catalogus. Zoeken op naam, bladeren in kolommen zoals in de Finder.
 - **SD- en CF-kaarten veilig binnenhalen.** Steek een kaart in, kies "Nieuw project", en de bestanden worden gekopieerd en gecontroleerd met een controlegetal (MD5), met een MHL-rapport erbij. Je ziet per bestand of het al ergens anders staat.
 - **Sterren uit de camera.** Foto's die je in de camera een rating gaf (zoals Lightroom ze leest), kan je filteren bij het binnenhalen.
-- **Miniaturen**, ook van RAW, ProRes, BRAW en R3D (via de Mac).
+- **Miniaturen**, ook van RAW-foto's en ProRes (via de Mac).
 - **Dubbels vinden**, **waar past een project?**, **bijna volle schijven**, **bewaartermijn per project**, favorieten en tags.
 - **Werkt offline.** De Mac-app houdt een kopie bij en geeft wijzigingen door zodra er weer verbinding is.
 
@@ -29,6 +29,8 @@ Free Space groeit mee met hoe je werkt:
 - **Onderweg.** Ben je niet op kantoor, dan werkt de Mac-app gewoon verder met een eigen kopie. Zodra je terug verbonden bent, worden je wijzigingen doorgestuurd.
 
 Je kan klein beginnen en later een server toevoegen. Je hoeft niets opnieuw in te lezen.
+
+**Bij een team aansluiten gaat in een halve minuut.** De eerste keer dat je Free Space opent, kies je "Aansluiten bij een team". De app zoekt zelf Home Assistant of de server op het netwerk, en neemt de instellingen van het team over: hoe projectmappen heten en welke mappen erin zitten. Een collega kan je ook uitnodigen met een link (menu Free Space › Collega uitnodigen).
 
 ## Downloaden
 
@@ -115,7 +117,7 @@ Free Space is a free catalogue of all your drives, SD cards and projects. Search
 - **Find everything.** Every drive, card and folder in one catalogue. Search by name, browse in Finder-style columns.
 - **Safe card offload.** Insert a card, choose "New project", and files are copied and verified with a checksum (MD5), including an MHL report. You see per file whether it already exists elsewhere.
 - **In-camera ratings.** Filter on the star ratings you gave in camera (as Lightroom reads them) while offloading.
-- **Thumbnails**, including RAW, ProRes, BRAW and R3D (via the Mac).
+- **Thumbnails**, including RAW photos and ProRes (via the Mac).
 - **Find duplicates**, **where does a project fit?**, **nearly full drives**, **retention per project**, favourites and tags.
 - **Works offline.** The Mac app keeps a copy and syncs changes when you are back online.
 
@@ -131,6 +133,8 @@ A full user guide (in Dutch) is in **[HANDLEIDING.md](HANDLEIDING.md)**.
 - **On the road.** Away from the office, the Mac app keeps working on its own copy and sends your changes as soon as you are connected again.
 
 Start small and add a server later. Nothing needs to be indexed again.
+
+**Joining a team takes half a minute.** The first time you open Free Space, choose "Join a team". The app finds Home Assistant or the server on your network and takes over the team settings: how project folders are named and which folders go inside. A colleague can also invite you with a link (menu Free Space › Invite a colleague).
 
 ## Download
 

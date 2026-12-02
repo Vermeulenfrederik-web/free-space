@@ -31,7 +31,7 @@ header{grid-column:1/4;display:flex;align-items:center;gap:16px;padding:0 16px;b
 body.side-off .app{grid-template-columns:0 1fr 320px}
 body.side-off aside{padding:0;border:none;overflow:hidden}
 body.side-off .logo{width:auto}
-.logo .mark{width:26px;height:26px;border-radius:7px;background:linear-gradient(135deg,var(--accent),#1f6fe0);display:grid;place-items:center}
+.logo .mark{width:26px;height:26px;border-radius:7px;background:linear-gradient(225deg,#5fe6ee,#2ECDD8 45%,#1636d8);display:grid;place-items:center}
 .search{flex:1;max-width:820px;position:relative}
 .search input#q{width:100%;height:36px;border-radius:9px;border:1px solid var(--line2);background:var(--bg);color:var(--text);
   padding:0 12px 0 36px;font-size:14px;outline:none;transition:border .15s}
@@ -155,6 +155,67 @@ tr.r.sel td{background:var(--accent-d)}
 .badge{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--muted)}
 
 footer{grid-column:1/4;border-top:1px solid var(--line);background:var(--panel);display:flex;align-items:center;padding:0 14px;color:var(--dim);font-size:11.5px;gap:18px}
+
+/* ---------- welkomstscherm ---------- */
+.ob{position:fixed;inset:0;z-index:30;display:none;align-items:center;justify-content:center;
+  background:radial-gradient(900px 600px at 80% 0%,#0f3340 0%,#101418 45%,#0c0d10 100%)}
+.ob.show{display:flex}
+.ob-card{width:640px;max-width:94vw;max-height:92vh;overflow:auto;background:#1a1b1eee;border:1px solid var(--line2);border-radius:18px;
+  padding:30px 34px 26px;box-shadow:0 30px 90px #000a}
+.ob-top{display:flex;align-items:center;gap:12px;margin-bottom:22px}
+.ob-top .mark{width:34px;height:34px;border-radius:9px;background:linear-gradient(225deg,#5fe6ee,#2ECDD8 45%,#1636d8);display:grid;place-items:center}
+.ob-top b{font-size:15px;flex:1}
+.ob-dots{display:flex;gap:6px}
+.ob-dots i{width:7px;height:7px;border-radius:50%;background:var(--line2)}
+.ob-dots i.on{background:var(--accent)}
+.ob h1{font-size:24px;margin:0 0 6px;letter-spacing:-.3px}
+.ob h2{font-size:19px;margin:0 0 6px}
+.ob p.sub{color:var(--muted);margin:0 0 20px;font-size:13.5px;line-height:1.5}
+.ob label.l{display:block;font-size:12px;color:var(--muted);margin:16px 0 6px}
+.ob input[type=text]{width:100%;height:38px;border-radius:9px;border:1px solid var(--line2);background:var(--bg);color:var(--text);padding:0 12px;font-size:14px;outline:none}
+.ob input[type=text]:focus{border-color:var(--accent)}
+.ob-choices{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.ob-choice{border:1px solid var(--line2);background:var(--panel2);border-radius:12px;padding:16px;cursor:pointer;text-align:left}
+.ob-choice:hover{border-color:var(--dim)}
+.ob-choice.on{border-color:var(--accent);background:#12363b}
+.ob-choice b{display:block;font-size:14px;margin:8px 0 4px}
+.ob-choice span{color:var(--muted);font-size:12.5px;line-height:1.45}
+.ob-choice svg{color:var(--accent)}
+.ob-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ob-chips button{border:1px solid var(--line2);background:transparent;border-radius:999px;padding:6px 13px;color:var(--muted);cursor:pointer;font-size:12.5px}
+.ob-chips button.on{background:var(--accent-d);border-color:var(--accent);color:var(--accent)}
+.ob-ex{margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--bg);border:1px solid var(--line);font-family:var(--mono);font-size:13px;color:var(--text)}
+.ob-ex small{display:block;font-family:inherit;color:var(--dim);font-size:11px;margin-bottom:4px;font-family:-apple-system,system-ui,sans-serif}
+.ob-tpl{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.ob-tpl .box{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--bg)}
+.ob-tpl .box b{display:block;margin-bottom:8px}
+.ob-row{display:flex;gap:6px;margin-bottom:5px;align-items:center}
+.ob-row input{flex:1;height:30px !important;font-family:var(--mono);font-size:12px !important;padding:0 8px !important}
+.ob-row button,.ob-add{border:1px solid var(--line2);background:var(--panel2);color:var(--muted);border-radius:7px;cursor:pointer;height:30px;padding:0 9px}
+.ob-add{height:28px;font-size:12px;margin-top:2px}
+.ob select{width:100%;height:30px;border-radius:7px;border:1px solid var(--line2);background:var(--panel2);color:var(--text);padding:0 6px;font-family:var(--mono);font-size:12px}
+.ob-tog{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)}
+.ob-tog:last-child{border-bottom:0}
+.ob-tog input{margin-top:3px;width:16px;height:16px;accent-color:var(--accent)}
+.ob-tog b{display:block;color:var(--text)}
+.ob-tog span{color:var(--muted);font-size:12.5px}
+.ob-found{display:flex;flex-direction:column;gap:8px;margin-bottom:6px}
+.ob-found button{display:flex;align-items:center;gap:12px;text-align:left;border:1px solid var(--line2);background:var(--panel2);border-radius:10px;padding:12px 14px;cursor:pointer}
+.ob-found button:hover{border-color:var(--accent)}
+.ob-found small{display:block;color:var(--muted);font-family:var(--mono);font-size:11.5px}
+.ob-sum{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ob-sum div{display:flex;gap:14px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.ob-sum div:last-child{border-bottom:0}
+.ob-sum span{color:var(--muted);width:150px;flex:none}
+.ob-sum code{font-family:var(--mono);font-size:12.5px}
+.ob-msg{margin-top:12px;font-size:12.5px;min-height:18px}
+.ob-msg.ok{color:var(--ok)} .ob-msg.err{color:var(--warn)} .ob-msg.busy{color:var(--muted)}
+.ob-nav{display:flex;align-items:center;gap:10px;margin-top:26px}
+.ob-nav .skip{background:none;border:0;color:var(--dim);cursor:pointer;font-size:12.5px;padding:0}
+.ob-nav .skip:hover{color:var(--muted)}
+.ob-inline{display:flex;gap:8px}
+.ob-inline input{flex:1}
+@media (max-width:640px){ .ob-choices,.ob-tpl{grid-template-columns:1fr} .ob-card{padding:22px} }
 
 .modal-bg{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:10}
 .modal-bg.show{display:flex}
@@ -372,7 +433,7 @@ body.ro .capsel{pointer-events:none;opacity:.7}
 <div class="app">
   <header>
     <button class="sidetog" id="sideTog" title="Zijbalk met schijven tonen of verbergen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
-    <div class="logo"><div class="mark"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#062a2e" stroke-width="2.4"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg></div>Free Space</div>
+    <div class="logo"><div class="mark"><svg width="17" height="17" viewBox="0 0 24 24" fill="#0c1a3a"><path d="M6,2H18A2,2 0 0,1 20,4V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V4A2,2 0 0,1 6,2M12,4A6,6 0 0,0 6,10C6,13.31 8.69,16 12.1,16L11.22,13.77C10.95,13.29 11.11,12.68 11.59,12.4L12.45,11.9C12.93,11.63 13.54,11.79 13.82,12.27L15.74,14.69C17.12,13.59 18,11.9 18,10A6,6 0 0,0 12,4M12,9A1,1 0 0,1 13,10A1,1 0 0,1 12,11A1,1 0 0,1 11,10A1,1 0 0,1 12,9M7,18A1,1 0 0,0 6,19A1,1 0 0,0 7,20A1,1 0 0,0 8,19A1,1 0 0,0 7,18M12.09,13.27L14.58,19.58L17.17,18.08L12.95,12.77L12.09,13.27Z"/></svg></div>Free Space</div>
     <div class="search">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="q" type="text" placeholder="Zoek mappen en bestanden op naam…" autocomplete="off">
@@ -412,10 +473,11 @@ body.ro .capsel{pointer-events:none;opacity:.7}
 
   <section class="inspector"><button class="mback" id="mbackDetail" style="padding-left:0">‹ Terug</button><div id="insp"></div></section>
 
-  <footer><span id="ftTotal"></span><span id="ftJob"></span><div class="spacer"></div><span id="ftVer"></span><span>Alleen-lezen catalogus · schijven worden nooit gewijzigd</span></footer>
+  <footer><span id="ftTotal"></span><span id="ftJob"></span><div class="spacer"></div><a href="#" id="ftTeam" style="color:inherit">Instellingen</a><span id="ftVer"></span><span>Alleen-lezen catalogus · schijven worden nooit gewijzigd</span></footer>
 </div>
 
 <div class="modal-bg" id="modalBg"><div class="modal" id="modal"></div></div>
+<div class="ob" id="ob"><div class="ob-card" id="obCard"></div></div>
 
 <script>
 const $ = s => document.querySelector(s);
@@ -431,7 +493,7 @@ function fmtIso(d){ if(!d) return '–'; const [y,m,dd] = d.split('-'); return `
 function fmtDur(s){ if(s==null) return '–'; s=Math.round(s); const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60; return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0'); }
 function ago(t){ if(!t) return 'nooit'; const d=(Date.now()/1000-t)/86400; if(d<1) return 'vandaag'; if(d<2) return 'gisteren'; if(d<60) return Math.floor(d)+' dagen geleden'; return fmtDate(t); }
 const KIND = k => k === 'ssd' ? 'SSD' : k === 'hdd' ? 'HDD' : k === 'intern' ? 'Mac' : k === 'kaart' ? 'Kaart' : '';
-const isProject = name => /^\d{6}/.test(name || '');
+const isProject = name => /^(\d{6}|(19|20)\d{2}-\d{2}-\d{2})/.test(name || '');
 
 const ICONS = {
   folder:'<svg width="17" height="17" viewBox="0 0 24 24" fill="#5aa9ff"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.6l2 2h8.4A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z"/></svg>',
@@ -807,15 +869,16 @@ async function selToProject(){
 
 function selNewProject(){
   const ts = S.selItems.map(x => x.mtime).filter(Boolean);
-  const day = yymmdd(ts.length ? Math.min(...ts) : Date.now() / 1000);
+  const dfmt = teamVal('date_format'), sep = teamVal('sep');
+  const day = fmtProjDate(ts.length ? Math.min(...ts) : Date.now() / 1000, dfmt);
   let ptype = localStorage.getItem('ptype') || 'video';
   modal(`<h2>Nieuw project</h2>
     <label>Datum en naam</label>
-    <div style="display:flex;gap:8px"><input type="text" id="npd" value="${day}" style="width:90px;font-family:var(--mono)"><input type="text" id="npn" placeholder="projectnaam" style="flex:1"></div>
+    <div style="display:flex;gap:8px"><input type="text" id="npd" value="${day}" style="width:${dfmt === 'yymmdd' ? 90 : 120}px;font-family:var(--mono)"><input type="text" id="npn" placeholder="projectnaam" style="flex:1"></div>
     <div style="display:flex;gap:6px;margin-top:6px;font-size:12px;color:var(--dim);align-items:center">
       <button class="btn" style="padding:3px 9px" id="npdf">Datum van de bestanden</button>
       <button class="btn" style="padding:3px 9px" id="npdt">Vandaag</button>
-      <span>of typ zelf een datum (yymmdd)</span></div>
+      <span>of typ zelf een datum (${dfmt})</span></div>
     <label>Soort</label>
     <div class="kbtn"><button data-t="video">Video</button><button data-t="foto">Foto</button><button data-t="los">Los</button></div>
     <p style="color:var(--dim);font-size:12px;margin-top:12px">Daarna kies je in Finder waar het project moet komen: op een schijf of op deze Mac.</p>
@@ -825,16 +888,16 @@ function selNewProject(){
   paint();
   document.querySelectorAll('.kbtn button').forEach(b => b.onclick = () => { ptype = b.dataset.t; paint(); });
   $('#npdf').onclick = () => { $('#npd').value = day; };
-  $('#npdt').onclick = () => { $('#npd').value = yymmdd(Date.now() / 1000); };
+  $('#npdt').onclick = () => { $('#npd').value = fmtProjDate(Date.now() / 1000, dfmt); };
   $('#npn').focus();
   $('#npn').onkeydown = e => { if(e.key === 'Enter') $('#npgo').click(); };
   $('#npgo').onclick = () => {
     const d = $('#npd').value.trim(), n = $('#npn').value.trim().replace(/[\/:]/g, '-');
-    if(!/^\d{6}$/.test(d)){ $('#nperr').textContent = 'De datum moet 6 cijfers zijn (yymmdd).'; return; }
+    if(!DATE_RX[dfmt].test(d)){ $('#nperr').textContent = `De datum moet zo geschreven zijn: ${dfmt}.`; return; }
     if(!n){ $('#nperr').textContent = 'Geef het project een naam.'; return; }
     localStorage.setItem('ptype', ptype);
     closeModal();
-    appPost(selPayload({type: 'new', pick: true, folder: d + '_' + n, ptype}));
+    appPost(selPayload({type: 'new', pick: true, folder: d + sep + n, ptype}));
   };
 }
 
@@ -2666,12 +2729,452 @@ document.addEventListener('keydown', async ev => {
   } finally { navBusy = false; }
 });
 
+// ---------------------------------------------------------------- teaminstellingen en welkomstscherm
+// Teaminstellingen staan in de catalogus zelf (Home Assistant, server of deze Mac) en gelden voor iedereen die erop werkt.
+S.team = null;
+async function loadTeam(){
+  try{ S.team = await api('/api/team'); }catch(e){ S.team = null; }
+  if(S.team && S.team.configured && inAppShell()) appPost({cmd: 'team', team: S.team});
+  return S.team;
+}
+const TEAM_DEF = {date_format: 'yymmdd', sep: '_', keep_years: 0, templates: {
+  video: {folders: ['00_RENDER', '01_PROJECT', '02_MEDIA', '03_MUSIC', '04_ASSETS'], media: '02_MEDIA'},
+  foto: {folders: ['00_FOTO_EXPORTS', '01_LR_CATALOG', '02_RAW_FOTOS'], media: '02_RAW_FOTOS'}}};
+const teamVal = k => (S.team && S.team[k] != null) ? S.team[k] : TEAM_DEF[k];
+const DATE_FMTS = [['yymmdd', 'yymmdd'], ['yyyymmdd', 'yyyymmdd'], ['yyyy-mm-dd', 'yyyy-mm-dd']];
+const SEPS = [['_', 'Liggend streepje  _'], [' ', 'Spatie'], [' - ', 'Streepje  -']];
+function fmtProjDate(t, fmt){
+  const d = new Date(t * 1000), y = String(d.getFullYear()), m = String(d.getMonth() + 1).padStart(2, '0'), dd = String(d.getDate()).padStart(2, '0');
+  return fmt === 'yyyymmdd' ? y + m + dd : fmt === 'yyyy-mm-dd' ? `${y}-${m}-${dd}` : y.slice(2) + m + dd;
+}
+const DATE_RX = {'yymmdd': /^\d{6}$/, 'yyyymmdd': /^(19|20)\d{6}$/, 'yyyy-mm-dd': /^(19|20)\d{2}-\d{2}-\d{2}$/};
+function exampleName(fmt, sep){
+  const nm = sep === '_' ? 'klant_project' : sep === ' - ' ? 'Klant - Project' : 'Klant Project';
+  return fmtProjDate(Date.now() / 1000, fmt) + sep + nm;
+}
+
+const OB_IC = {
+  solo: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>',
+  team: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.4"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6M15 14.5c2.8 0 5 2.2 5 5"/></svg>',
+  join: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+  new: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>',
+  db: '<svg width="22" height="22" viewBox="0 0 24 24" fill="#0c1a3a"><path d="M6,2H18A2,2 0 0,1 20,4V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V4A2,2 0 0,1 6,2M12,4A6,6 0 0,0 6,10C6,13.31 8.69,16 12.1,16L11.22,13.77C10.95,13.29 11.11,12.68 11.59,12.4L12.45,11.9C12.93,11.63 13.54,11.79 13.82,12.27L15.74,14.69C17.12,13.59 18,11.9 18,10A6,6 0 0,0 12,4M12,9A1,1 0 0,1 13,10A1,1 0 0,1 12,11A1,1 0 0,1 11,10A1,1 0 0,1 12,9M7,18A1,1 0 0,0 6,19A1,1 0 0,0 7,20A1,1 0 0,0 8,19A1,1 0 0,0 7,18M12.09,13.27L14.58,19.58L17.17,18.08L12.95,12.77L12.09,13.27Z"/></svg>',
+};
+
+let OB = null;
+function obPrefs(){ return window.__scPrefs || {}; }
+// in het venster van de Mac-app (ook al heeft de app zich nog niet gemeld)
+const inAppShell = () => !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.app);
+function obInit(path, extra){
+  const p = obPrefs(), app = inAppShell();
+  const t = S.team && S.team.configured ? S.team : TEAM_DEF;
+  OB = Object.assign({
+    path, step: 0, app,
+    user: p.user || localStorage.getItem('user') || '',
+    mac: p.mac || '',
+    mode: 'alone', url: '', teamName: '', offline: true,
+    autoIndex: p.autoIndex !== false, autoCard: p.autoCard !== false,
+    date_format: t.date_format || 'yymmdd', sep: t.sep || '_', keep_years: t.keep_years || 0,
+    templates: JSON.parse(JSON.stringify(t.templates || TEAM_DEF.templates)),
+    probe: null, found: null,
+  }, extra || {});
+}
+function obSteps(){
+  if(OB.path === 'edit') return ['names', 'folders'];
+  if(OB.path === 'join') return ['start', 'find', 'who', 'joinSum'];
+  if(!OB.app) return ['start', 'who', 'names', 'folders', 'done'];
+  return ['start', 'who', 'where', 'names', 'folders', 'personal', 'done'];
+}
+function obShow(path, extra){
+  obInit(path || 'new', extra);
+  $('#ob').classList.add('show');
+  obRender();
+}
+function obClose(){ $('#ob').classList.remove('show'); OB = null; }
+// Eerste keer (browser): alleen als dit team nog niets ingesteld heeft
+function obMaybeBrowser(){
+  if(inAppShell() || isMobile()) return;
+  if(S.team && !S.team.configured && !localStorage.getItem('obDone')) obShow('new');
+}
+// De app roept dit op nadat ze haar gegevens (window.__scPrefs) doorgaf.
+let obNativeDone = false;
+async function obNative(){
+  const p = obPrefs();
+  if(p.pendingTeam){
+    // instellingen van het nieuwe team: nu bewaren in de catalogus die net geopend werd
+    try{
+      S.team = await api('/api/team', {settings: p.pendingTeam, by: p.user || ''});
+      appPost({cmd: 'obTeamSaved'});
+      window.__scPrefs.pendingTeam = null;
+    }catch(e){}
+  }
+  if(!obNativeDone){ obNativeDone = true; await loadTeam(); }
+  if(p.first && !OB && !$('#ob').classList.contains('show')) obShow('new', p.join ? {} : null);
+  if(p.join){
+    appPost({cmd: 'obJoinSeen'});
+    const j = p.join; window.__scPrefs.join = null;
+    obShow('join', {url: j}); OB.step = obSteps().indexOf('find'); OB.found = []; obRender(); setTimeout(() => obProbe(j), 50);
+  }
+}
+
+function obDots(){
+  const st = obSteps();
+  if(OB.path !== 'edit' && OB.step === 0) return '';
+  const list = OB.path === 'edit' ? st : st.slice(1);
+  const cur = OB.path === 'edit' ? OB.step : OB.step - 1;
+  return '<div class="ob-dots">' + list.map((_, i) => `<i class="${i <= cur ? 'on' : ''}"></i>`).join('') + '</div>';
+}
+function obNav(next, opts){
+  opts = opts || {};
+  const back = OB.step > 0 ? '<button class="btn" id="obBack">Terug</button>' : '';
+  const skip = opts.skip ? `<button class="skip" id="obSkip">${opts.skip}</button>` : '';
+  return `<div class="ob-nav">${back}${skip}<div class="spacer"></div><button class="btn primary" id="obNext" ${opts.disabled ? 'disabled style="opacity:.5"' : ''}>${next}</button></div>`;
+}
+function obGo(d){ OB.step = Math.max(0, Math.min(obSteps().length - 1, OB.step + d)); obRender(); }
+function obJump(path, stepName){ OB.path = path; OB.step = Math.max(0, obSteps().indexOf(stepName)); obRender(); }
+
+function obRender(){
+  if(!OB) return;
+  const name = obSteps()[OB.step];
+  const top = `<div class="ob-top"><div class="mark">${OB_IC.db}</div><b>Free Space</b>${obDots()}</div>`;
+  const body = (OB_STEP[name] || (() => ''))();
+  $('#obCard').onkeydown = null;
+  $('#obCard').innerHTML = top + body;
+  const w = OB_WIRE[name]; if(w) w();
+  const b = $('#obBack'); if(b) b.onclick = () => {
+    // vanuit de eerste stap van "aansluiten" terug naar het begin
+    obGo(-1);
+  };
+  const f = $('#obCard input[type=text]'); if(f && !f.value) f.focus();
+}
+
+function obMsg(text, cls){ const m = $('#obMsg'); if(m){ m.className = 'ob-msg ' + (cls || ''); m.textContent = text || ''; } }
+
+const OB_STEP = {
+  start(){
+    const app = OB.app;
+    return `<h1>Welkom bij Free Space</h1>
+      <p class="sub">Een catalogus van al je schijven, kaarten en projecten. Je zoekt en bladert erin, ook als de schijf in de kast ligt.
+      We stellen in een paar stappen in hoe jij werkt. Alles kan je later nog wijzigen.</p>
+      <div class="ob-choices">
+        <button class="ob-choice" id="obNew">${OB_IC.new}<b>Nieuw beginnen</b><span>${app ? 'Alleen op deze Mac, of je zet zelf een team op met Home Assistant of een server.' : 'Je stelt in hoe jullie projectmappen heten en wat erin zit.'}</span></button>
+        ${app ? `<button class="ob-choice" id="obJoin">${OB_IC.join}<b>Aansluiten bij een team</b><span>Een collega gebruikt Free Space al. Je neemt de instellingen van het team over.</span></button>`
+              : `<button class="ob-choice" id="obSkipAll">${OB_IC.solo}<b>Meteen beginnen</b><span>Met de standaardinstellingen. Je kan dit later nog instellen onderaan de pagina.</span></button>`}
+      </div>
+      <div class="ob-nav"><div class="spacer"></div><button class="skip" id="obLater">Later instellen</button></div>`;
+  },
+  who(){
+    return `<h2>Wie ben je?</h2>
+      <p class="sub">Bij elke schijf die je inleest, staat wie het deed en op welke computer. Zo weet het team wat waar vandaan komt.</p>
+      <label class="l">Je naam</label><input type="text" id="obUser" value="${esc(OB.user)}" placeholder="bv. Fred">
+      ${OB.app ? `<label class="l">Naam van deze Mac</label><input type="text" id="obMac" value="${esc(OB.mac)}" placeholder="bv. MacBook Fred">` : ''}
+      <div class="ob-msg" id="obMsg"></div>` + obNav('Verder');
+  },
+  where(){
+    const team = OB.mode === 'team';
+    return `<h2>Alleen of met een team?</h2>
+      <p class="sub">Waar komt je catalogus te staan?</p>
+      <div class="ob-choices">
+        <button class="ob-choice ${!team ? 'on' : ''}" data-m="alone">${OB_IC.solo}<b>Alleen op deze Mac</b><span>Geen server of account nodig. Je kan later altijd nog een team toevoegen.</span></button>
+        <button class="ob-choice ${team ? 'on' : ''}" data-m="team">${OB_IC.team}<b>Met een team</b><span>De catalogus staat op Home Assistant of op een eigen server, en iedereen werkt erin.</span></button>
+      </div>
+      <div id="obTeamBox" style="display:${team ? 'block' : 'none'}">
+        <label class="l">Adres van Home Assistant of de server</label>
+        <div class="ob-inline"><input type="text" id="obUrl" value="${esc(OB.url)}" placeholder="bv. homeassistant.local of 192.168.1.20"><button class="btn" id="obTest">Testen</button></div>
+        <label class="l">Naam van het team</label><input type="text" id="obTeamName" value="${esc(OB.teamName)}" placeholder="bv. Werk">
+      </div>
+      <div class="ob-msg" id="obMsg"></div>` + obNav('Verder');
+  },
+  names(){
+    const chip = (list, cur, key) => list.map(([v, l]) => `<button data-k="${key}" data-v="${esc(v)}" class="${v === cur ? 'on' : ''}">${esc(l)}</button>`).join('');
+    return `<h2>Hoe heten je projectmappen?</h2>
+      <p class="sub">Een projectmap begint met een datum. Zo herkent Free Space je projecten op elke schijf en sorteert ze op datum.</p>
+      <label class="l">Datum vooraan</label><div class="ob-chips">${chip(DATE_FMTS, OB.date_format, 'date_format')}</div>
+      <label class="l">Tussen datum en naam</label><div class="ob-chips">${chip(SEPS, OB.sep, 'sep')}</div>
+      <div class="ob-ex"><small>Zo ziet een nieuw project eruit</small><span id="obEx">${esc(exampleName(OB.date_format, OB.sep))}</span></div>
+      <p class="sub" style="margin:12px 0 0;font-size:12px">Bestaande mappen met een andere datumnotatie worden ook herkend.</p>` + obNav('Verder');
+  },
+  folders(){
+    const box = k => {
+      const t = OB.templates[k] || {folders: [], media: ''};
+      const rows = t.folders.map((f, i) => `<div class="ob-row"><input type="text" data-k="${k}" data-i="${i}" value="${esc(f)}"><button data-del="${k}" data-i="${i}" title="Weg">&times;</button></div>`).join('');
+      const opts = ['<option value="">Bovenaan in het project</option>'].concat(t.folders.filter(Boolean).map(f => `<option ${f === t.media ? 'selected' : ''}>${esc(f)}</option>`)).join('');
+      return `<div class="box"><b>${k === 'video' ? 'Video' : 'Foto'}</b>${rows}<button class="ob-add" data-add="${k}">+ map</button>
+        <label class="l" style="margin-top:12px">Bestanden van de kaart komen in</label><select data-media="${k}">${opts}</select>
+        ${OB.app ? `<button class="ob-add" style="margin-top:8px" data-pick="${k}">Overnemen uit een bestaand project…</button>` : ''}</div>`;
+    };
+    return `<h2>Wat zit er in een projectmap?</h2>
+      <p class="sub">Deze mappen maakt Free Space aan bij een nieuw project. Een submap typ je met een schuine streep, bv. <code>02_MEDIA/VIDEO</code>.</p>
+      <div class="ob-tpl">${box('video')}${box('foto')}</div>
+      <div class="ob-msg" id="obMsg"></div>` + obNav(OB.path === 'edit' ? 'Bewaren' : 'Verder');
+  },
+  keep(){
+    const opts = [[0, 'Geen'], [1, '1 jaar'], [2, '2 jaar'], [3, '3 jaar'], [5, '5 jaar']];
+    return `<h2>Hoe lang bewaren jullie projecten?</h2>
+      <p class="sub">Na deze termijn verschijnt een project bij <b>Mag weg</b> op de startpagina. Er wordt nooit iets verwijderd: jij beslist.
+      Per project kan je later een andere termijn kiezen.</p>
+      <div class="ob-chips">${opts.map(([v, l]) => `<button data-keep="${v}" class="${v === OB.keep_years ? 'on' : ''}">${l}</button>`).join('')}</div>`
+      + obNav(OB.path === 'edit' ? 'Bewaren' : 'Verder');
+  },
+  personal(){
+    const tog = (id, on, t, s) => `<label class="ob-tog"><input type="checkbox" id="${id}" ${on ? 'checked' : ''}><div><b>${t}</b><span>${s}</span></div></label>`;
+    return `<h2>Op deze Mac</h2>
+      <p class="sub">Deze instellingen gelden alleen voor jou.</p>
+      ${tog('obAutoIndex', OB.autoIndex, 'Schijven automatisch inlezen', 'Een schijf die je aansluit, wordt meteen bijgewerkt in de catalogus.')}
+      ${tog('obAutoCard', OB.autoCard, 'Kaarten automatisch tonen', 'Steek je een kaart van een camera in, dan zie je meteen wat er al gebackupt is.')}
+      ${OB.mode === 'team' ? tog('obOffline', OB.offline, 'Ook zonder verbinding', 'Er blijft een kopie van de catalogus op deze Mac, zodat je ook onderweg kan zoeken. Wijzigingen gaan door zodra je terug verbonden bent.') : ''}`
+      + obNav('Verder');
+  },
+  done(){
+    return `<h2>Klaar</h2>
+      <p class="sub">${OB.mode === 'team' ? `Je team <b>${esc(OB.teamName || 'Team')}</b> is ingesteld. Collega's sluiten aan via <b>Free Space › Collega uitnodigen</b>.` : 'Je catalogus is klaar.'}
+      Sluit een schijf of kaart aan om te beginnen.</p>
+      ${obSummary(OB)}
+      <div class="ob-msg" id="obMsg"></div>` + obNav('Beginnen');
+  },
+  find(){
+    const found = OB.found;
+    const list = found == null ? '<div class="ob-msg busy">Zoeken op het netwerk…</div>'
+      : found.length ? '<div class="ob-found">' + found.map((f, i) => `<button data-f="${i}">${OB_IC.team}<div><b>${esc(f.team && f.team.team_name || f.name || 'Free Space')}</b><small>${esc(f.url)}</small></div></button>`).join('') + '</div>'
+      : '<p class="sub" style="margin:0">Niets gevonden op dit netwerk. Vul het adres hieronder in.</p>';
+    return `<h2>Aansluiten bij een team</h2>
+      <p class="sub">Kies het team, of vul het adres in dat je van je collega kreeg.</p>
+      ${list}
+      <label class="l">Adres</label>
+      <div class="ob-inline"><input type="text" id="obUrl" value="${esc(OB.url)}" placeholder="bv. homeassistant.local of 192.168.1.20"><button class="btn" id="obTest">Verbinden</button></div>
+      <div class="ob-msg" id="obMsg"></div>` + obNav('Verder', {disabled: !OB.probe});
+  },
+  joinSum(){
+    const t = (OB.probe && OB.probe.team) || {};
+    return `<h2>${esc(t.team_name || OB.teamName || 'Team')}</h2>
+      <p class="sub">Je neemt de instellingen van het team over. Verandert iemand ze later, dan krijg jij ze automatisch.</p>
+      ${obSummary(Object.assign({}, t, {mode: 'team', url: OB.url}))}
+      <label class="ob-tog" style="margin-top:8px"><input type="checkbox" id="obOffline" ${OB.offline ? 'checked' : ''}><div><b>Ook zonder verbinding</b><span>Een kopie van de catalogus op deze Mac, zodat je ook onderweg kan zoeken.</span></div></label>
+      <div class="ob-msg" id="obMsg"></div>` + obNav('Aansluiten');
+  },
+  saveEdit(){ return ''; },
+};
+
+function obSummary(o){
+  const tpl = o.templates || {};
+  const v = tpl.video || {}, f = tpl.foto || {};
+  return `<div class="ob-sum">
+    ${o.mode === 'team' && o.url ? `<div><span>Catalogus</span><code>${esc(o.url)}</code></div>` : ''}
+    <div><span>Projectmappen</span><code>${esc(exampleName(o.date_format || 'yymmdd', o.sep || '_'))}</code></div>
+    <div><span>Video</span><code>${esc((v.folders || []).join(', ') || '–')}</code></div>
+    <div><span>Foto</span><code>${esc((f.folders || []).join(', ') || '–')}</code></div>
+    <div><span>Kaarten naar</span><code>${esc(v.media || 'projectmap')}</code></div></div>`;
+}
+
+const OB_WIRE = {
+  start(){
+    const n = $('#obNew'); if(n) n.onclick = () => obJump('new', 'who');
+    const j = $('#obJoin'); if(j) j.onclick = () => { obJump('join', 'find'); };
+    const s = $('#obSkipAll'); if(s) s.onclick = () => obFinish(true);
+    $('#obLater').onclick = () => obFinish(true);
+  },
+  who(){
+    $('#obNext').onclick = () => {
+      OB.user = $('#obUser').value.trim();
+      if(OB.app) OB.mac = $('#obMac').value.trim();
+      if(!OB.user){ obMsg('Vul je naam in.', 'err'); return; }
+      if(OB.app && !OB.mac){ obMsg('Geef deze Mac een naam.', 'err'); return; }
+      obGo(1);
+    };
+    $('#obCard').onkeydown = e => { if(e.key === 'Enter' && $('#obNext')) $('#obNext').click(); };
+  },
+  where(){
+    document.querySelectorAll('[data-m]').forEach(b => b.onclick = () => {
+      OB.mode = b.dataset.m;
+      document.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('on', x === b));
+      $('#obTeamBox').style.display = OB.mode === 'team' ? 'block' : 'none';
+      if(OB.mode === 'team') $('#obUrl').focus();
+      obMsg('');
+    });
+    $('#obTest').onclick = () => obProbe($('#obUrl').value);
+    $('#obNext').onclick = () => {
+      if(OB.mode === 'alone'){ OB.probe = null; return obGo(1); }
+      OB.url = $('#obUrl').value.trim();
+      OB.teamName = $('#obTeamName').value.trim();
+      if(!OB.url){ obMsg('Vul het adres in.', 'err'); return; }
+      if(!OB.probe || !OB.probe.ok || OB.probe.input !== OB.url){ obProbe(OB.url, true); return; }
+      obAfterProbeNew();
+    };
+  },
+  names(){
+    document.querySelectorAll('.ob-chips button').forEach(b => b.onclick = () => {
+      OB[b.dataset.k] = b.dataset.v;
+      document.querySelectorAll(`.ob-chips button[data-k="${b.dataset.k}"]`).forEach(x => x.classList.toggle('on', x === b));
+      $('#obEx').textContent = exampleName(OB.date_format, OB.sep);
+    });
+    $('#obNext').onclick = () => obGo(1);
+  },
+  folders(){
+    const read = () => {
+      document.querySelectorAll('.ob-row input').forEach(i => { OB.templates[i.dataset.k].folders[+i.dataset.i] = i.value.trim().replace(/^\/+|\/+$/g, ''); });
+      document.querySelectorAll('[data-media]').forEach(s => { OB.templates[s.dataset.media].media = s.value; });
+    };
+    document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { read(); OB.templates[b.dataset.add].folders.push(''); obRender();
+      const ins = document.querySelectorAll(`.ob-row input[data-k="${b.dataset.add}"]`); if(ins.length) ins[ins.length - 1].focus(); });
+    document.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { read(); OB.templates[b.dataset.del].folders.splice(+b.dataset.i, 1); obRender(); });
+    document.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { read(); appPost({cmd: 'obPick', kind: b.dataset.pick}); });
+    const fillSel = k => {
+      const sel = document.querySelector(`[data-media="${k}"]`), t = OB.templates[k];
+      sel.innerHTML = ['<option value="">Bovenaan in het project</option>'].concat(t.folders.filter(Boolean).map(f => `<option ${f === t.media ? 'selected' : ''}>${esc(f)}</option>`)).join('');
+    };
+    document.querySelectorAll('.ob-row input').forEach(i => i.onchange = () => { read(); fillSel(i.dataset.k); });
+    $('#obNext').onclick = () => {
+      read();
+      for(const k of ['video', 'foto']){
+        const t = OB.templates[k];
+        t.folders = t.folders.filter(Boolean);
+        if(t.media && !t.folders.includes(t.media)) t.media = '';
+      }
+      if(OB.path === 'edit') return obSaveEdit();
+      obGo(1);
+    };
+  },
+  keep(){
+    document.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => {
+      OB.keep_years = +b.dataset.keep;
+      document.querySelectorAll('[data-keep]').forEach(x => x.classList.toggle('on', x === b));
+    });
+    $('#obNext').onclick = () => OB.path === 'edit' ? obSaveEdit() : obGo(1);
+  },
+  personal(){
+    $('#obNext').onclick = () => {
+      OB.autoIndex = $('#obAutoIndex').checked;
+      OB.autoCard = $('#obAutoCard').checked;
+      if($('#obOffline')) OB.offline = $('#obOffline').checked;
+      obGo(1);
+    };
+  },
+  done(){ $('#obNext').onclick = () => obFinish(false); },
+  find(){
+    if(OB.found == null && !OB.finding){ OB.finding = true; appPost({cmd: 'obFind'}); }
+    document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => {
+      const f = OB.found[+b.dataset.f];
+      OB.url = f.url; obProbeResult(Object.assign({input: f.url}, f));
+    });
+    $('#obTest').onclick = () => obProbe($('#obUrl').value);
+    $('#obUrl').onkeydown = e => { if(e.key === 'Enter') obProbe($('#obUrl').value); };
+    $('#obNext').onclick = () => { if(OB.probe && OB.probe.ok) obAfterProbeJoin(); };
+  },
+  joinSum(){
+    $('#obNext').onclick = () => { OB.offline = $('#obOffline').checked; obFinish(false); };
+  },
+};
+
+// Verbinding testen (de app doet dat, de pagina zelf mag niet naar een ander adres)
+function obProbe(url, thenNext){
+  url = (url || '').trim();
+  if(!url){ obMsg('Vul het adres in.', 'err'); return; }
+  OB.url = url; OB.probeNext = !!thenNext;
+  obMsg('Verbinden…', 'busy');
+  if(!inAppShell()){ obMsg('Dit kan alleen in de app.', 'err'); return; }
+  appPost({cmd: 'obProbe', url});
+}
+function obProbeResult(r){
+  if(!OB) return;
+  OB.probe = r;
+  if(!r.ok){ obMsg(r.error || 'Geen Free Space gevonden op dat adres.', 'err'); OB.probeNext = false; return; }
+  OB.url = r.url;
+  const name = obSteps()[OB.step];
+  const nd = r.disks != null ? ` · ${r.disks} ${r.disks === 1 ? 'schijf' : 'schijven'}` : '';
+  if(name === 'find'){
+    const t = r.team || {};
+    obRender();
+    obMsg(`Gevonden: ${t.team_name || 'Free Space'}${nd}`, 'ok');
+    const n = $('#obNext'); if(n){ n.disabled = false; n.style.opacity = 1; }
+    return;
+  }
+  if(r.team && r.team.configured){
+    obMsg(`Dit team is al ingesteld${r.team.team_name ? ': ' + r.team.team_name : ''}. Je sluit aan met hun instellingen.`, 'ok');
+  } else {
+    obMsg(`Verbonden${nd}.`, 'ok');
+  }
+  if(OB.probeNext){ OB.probeNext = false; obAfterProbeNew(); }
+}
+function obFindResult(list){
+  if(!OB) return;
+  OB.finding = false;
+  OB.found = list || [];
+  if(obSteps()[OB.step] === 'find') obRender();
+}
+// Nieuw team op een catalogus die al ingesteld is: gewoon aansluiten
+function obAfterProbeNew(){
+  const r = OB.probe;
+  if(r && r.team && r.team.configured){
+    OB.teamName = OB.teamName || r.team.team_name || '';
+    OB.path = 'join'; OB.step = obSteps().indexOf('joinSum'); obRender(); return;
+  }
+  obGo(1);
+}
+function obAfterProbeJoin(){
+  const r = OB.probe;
+  if(r && r.team && !r.team.configured){
+    // dit team heeft nog geen instellingen: nu instellen
+    OB.mode = 'team'; OB.teamName = OB.teamName || '';
+    OB.path = 'new';
+    OB.step = obSteps().indexOf(OB.user && OB.mac ? 'names' : 'who');
+    obRender(); return;
+  }
+  OB.teamName = (r.team && r.team.team_name) || '';
+  obGo(1);
+}
+// "Overnemen uit een bestaand project": de app geeft de mappen terug
+function obPickResult(r){
+  if(!OB || !r || !r.folders) return;
+  const t = OB.templates[r.kind]; if(!t) return;
+  t.folders = r.folders.slice(0, 40);
+  const m = t.folders.find(f => /media|footage|raw|video|clips/i.test(f) && !f.includes('/'));
+  t.media = m || '';
+  obRender();
+  obMsg(`${t.folders.length} mappen overgenomen uit ${r.name || 'het project'}.`, 'ok');
+}
+
+function obTeamSettings(){
+  return {configured: true, team_name: OB.mode === 'team' ? (OB.teamName || 'Team') : '', date_format: OB.date_format, sep: OB.sep,
+          templates: OB.templates};
+}
+async function obFinish(skipped){
+  if(!OB) return;
+  if(OB.user) localStorage.setItem('user', OB.user);
+  if(!OB.app){
+    localStorage.setItem('obDone', '1');
+    if(!skipped){
+      try{ S.team = await api('/api/team', {settings: obTeamSettings(), by: OB.user}); }
+      catch(e){ obMsg('Bewaren lukte niet.', 'err'); return; }
+    }
+    obClose(); return;
+  }
+  const join = OB.path === 'join';
+  appPost({cmd: 'obDone', skipped: !!skipped, join, mode: join ? 'team' : OB.mode, url: OB.url,
+           catalogName: (join ? ((OB.probe && OB.probe.team && OB.probe.team.team_name) || OB.teamName) : OB.teamName) || (OB.mode === 'team' || join ? 'Team' : 'Mijn schijven'),
+           offline: OB.offline, user: OB.user, mac: OB.mac, autoIndex: OB.autoIndex, autoCard: OB.autoCard,
+           team: (skipped || join) ? null : obTeamSettings(),
+           apply: join ? (OB.probe && OB.probe.team) : (skipped ? null : obTeamSettings())});
+  obClose();
+}
+// Teaminstellingen later aanpassen (onderaan de pagina, of via het menu van de app)
+function obEdit(){ obShow('edit'); }
+async function obSaveEdit(){
+  const st = obTeamSettings();
+  if(S.team && S.team.configured) st.team_name = S.team.team_name || st.team_name;
+  try{ S.team = await api('/api/team', {settings: st, by: localStorage.getItem('user') || ''}); }
+  catch(e){ return; }
+  if(inAppShell()) appPost({cmd: 'team', team: S.team});
+  obClose();
+}
+
 // ---------------------------------------------------------------- start
+$('#ftTeam').onclick = e => { e.preventDefault(); obEdit(); };
 $('#mbackMain').onclick = mobileBack;
 $('#mbackDetail').onclick = mobileBack;
 setM('list');
 $('#btnIndex').onclick = async () => webIndexDialog(await api('/api/status'));
 loadDisks().then(welcome);
+loadTeam().then(() => { obMaybeBrowser(); if(inAppShell() && window.__scPrefs) obNative(); });
 // zijbalk in- en uitklappen (onthouden in deze browser)
 try{ if(localStorage.getItem('sideOff') === '1') document.body.classList.add('side-off'); }catch(e){}
 $('#sideTog').onclick = () => {

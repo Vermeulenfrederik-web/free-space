@@ -9,6 +9,7 @@ Open:    http://localhost:8000
 import gzip
 import base64
 import hashlib
+import datetime
 import json
 import uuid
 import os
@@ -21,7 +22,7 @@ from urllib.parse import urlparse, parse_qs
 
 import catalog
 
-VERSION = "0.18.0"
+VERSION = "0.19.0"
 PORT = int(os.environ.get("PORT", "8099"))
 # Kopie op een Mac (Mac-app): alleen lezen, alleen bereikbaar op die Mac zelf.
 READONLY = os.environ.get("CATALOG_READONLY") == "1"
@@ -440,6 +441,29 @@ def deletable():
             continue
         out.append({"name_lc": m["name_lc"], "name": rows[0]["name"], "keep_until": m["keep_until"],
                     "size": sum(r["size"] or 0 for r in rows), "disks": [r["disk"] for r in rows]})
+    # standaard bewaartermijn van het team: projecten zonder eigen termijn, ouder dan zoveel jaar
+    years = int(catalog.get_team(con).get("keep_years") or 0)
+    if years > 0:
+        seen = {r["name_lc"] for r in out}
+        own = {r[0] for r in con.execute("SELECT name_lc FROM project_meta WHERE keep_until IS NOT NULL")}
+        rows = con.execute("SELECT p.name, p.name_lc, p.pdate, p.size, d.name AS disk FROM projects p "
+                           "JOIN disks d ON d.id=p.disk_id WHERE p.present=1 AND p.pdate IS NOT NULL").fetchall()
+        groups = {}
+        for r in rows:
+            if r["name_lc"] in seen or r["name_lc"] in own:
+                continue
+            try:
+                d = datetime.date.fromisoformat(r["pdate"])
+                until = time.mktime(d.replace(year=d.year + years).timetuple())
+            except ValueError:
+                continue
+            if until >= now:
+                continue
+            g = groups.setdefault(r["name_lc"], {"name_lc": r["name_lc"], "name": r["name"], "keep_until": until,
+                                                 "size": 0, "disks": [], "default": True})
+            g["size"] += r["size"] or 0
+            g["disks"].append(r["disk"])
+        out.extend(groups.values())
     out.sort(key=lambda r: -r["size"])
     return out
 
@@ -706,6 +730,8 @@ class Handler(BaseHTTPRequestHandler):
                                "JOIN disks d ON d.id=p.disk_id WHERE p.present=1 AND d.kind IN ('ssd','hdd','intern') "
                                "ORDER BY p.pdate DESC, p.name").fetchall()
             return self.send_json([dict(r) for r in rows])
+        if p == "/api/team":
+            return self.send_json(catalog.get_team(con))
         if p == "/api/deletable":
             return self.send_json(deletable())
         if p == "/api/tags":
@@ -739,6 +765,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"ffprobe": catalog.has_ffprobe(), "volumes": vols, "users": users(), "job": job,
                                    "home": os.path.expanduser("~"), "db": catalog.DB_PATH, "version": VERSION,
                                    "local_index": LOCAL_INDEX, "readonly": READONLY and not LOCAL, "local": LOCAL, "gen": gen_tag(),
+                                   "catalog_id": catalog.catalog_id(con), "app": "free-space",
                                    "bg": {"running": BG["running"] or not BG_QUEUE.empty(), "label": BG["label"]}})
         if p == "/api/browse":
             return self.send_json(browse(q.get("path")))
@@ -770,7 +797,7 @@ class Handler(BaseHTTPRequestHandler):
                  "/api/upload_start")
         if LOCAL:
             ro_ok = ro_ok + ("/api/check", "/api/set_disk", "/api/set_capacity", "/api/delete_disk", "/api/project_forget",
-                             "/api/project_meta", "/api/project_rename")
+                             "/api/project_meta", "/api/project_rename", "/api/team")
         if READONLY and u.path not in ro_ok:
             return self.send_json({"error": "Dit is de kopie op je Mac: hier kan niets gewijzigd worden. "
                                             "Indexeren gaat via de catalogus op Home Assistant."}, 403)
@@ -887,6 +914,13 @@ class Handler(BaseHTTPRequestHandler):
                 con.commit()
             GEN["n"] += 1          # zodat de kopie op de Mac dit ook krijgt
             return self.send_json({"ok": True})
+        if u.path == "/api/team":
+            # instellingen voor iedereen in deze catalogus (projectnamen, mapstructuur, bewaartermijn)
+            if LOCAL:
+                outbox_op(u.path, body)
+            out = catalog.set_team(con, body.get("settings") or {}, body.get("by") or "")
+            GEN["n"] += 1
+            return self.send_json(out)
         if u.path == "/api/project_rename":
             # project hernoemd in de Mac-app: bewaartermijn, favoriet en tags gaan mee
             if LOCAL:

@@ -96,6 +96,40 @@ enum Prefs {
         }
     }
 
+    // MARK: welkomstscherm en team
+
+    /// Het welkomstscherm is doorlopen (of overgeslagen).
+    static var welcomed: Bool {
+        get { d.bool(forKey: "welcomed") }
+        set { d.set(newValue, forKey: "welcomed") }
+    }
+
+    /// Wie de app al gebruikte voor er een welkomstscherm was, krijgt het niet te zien.
+    static func markExistingUser() {
+        if d.object(forKey: "welcomed") == nil && d.data(forKey: "catalogs") != nil { d.set(true, forKey: "welcomed") }
+    }
+
+    /// Instellingen van een nieuw team die nog in de catalogus bewaard moeten worden (gebeurt door de pagina).
+    static var pendingTeam: [String: Any]? {
+        get { d.data(forKey: "pendingTeam").flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
+        set {
+            if let v = newValue, let data = try? JSONSerialization.data(withJSONObject: v) { d.set(data, forKey: "pendingTeam") }
+            else { d.removeObject(forKey: "pendingTeam") }
+        }
+    }
+
+    /// Teaminstellingen uit de catalogus overnemen: de mapstructuren voor nieuwe projecten.
+    static func applyTeam(_ t: [String: Any]) {
+        guard t["configured"] as? Bool == true || (t["configured"] as? Int) == 1,
+              let tpl = t["templates"] as? [String: Any] else { return }
+        for k in ["video", "foto"] {
+            guard let x = tpl[k] as? [String: Any], let f = x["folders"] as? [String] else { continue }
+            let media = x["media"] as? String ?? ""
+            let cur = templates[k]
+            if cur?.folders != f || cur?.media != media { setTemplate(k, folders: f, media: media) }
+        }
+    }
+
     static func disk(_ name: String) -> DiskPref? {
         guard let data = d.data(forKey: "disk." + name) else { return nil }
         return try? JSONDecoder().decode(DiskPref.self, from: data)

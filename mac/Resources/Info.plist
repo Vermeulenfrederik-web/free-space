@@ -7,8 +7,8 @@
   <key>CFBundleIdentifier</key><string>be.fredraket.schijfcatalogus</string>
   <key>CFBundleExecutable</key><string>Schijfcatalogus</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.11.2</string>
-  <key>CFBundleVersion</key><string>16</string>
+  <key>CFBundleShortVersionString</key><string>0.12.0</string>
+  <key>CFBundleVersion</key><string>17</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleDevelopmentRegion</key><string>nl</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
@@ -16,6 +16,13 @@
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHumanReadableCopyright</key><string>Fred Raket</string>
   <key>NSLocalNetworkUsageDescription</key><string>Free Space maakt verbinding met je catalogus op Home Assistant in je netwerk.</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key><string>Free Space uitnodiging</string>
+      <key>CFBundleURLSchemes</key><array><string>freespace</string></array>
+    </dict>
+  </array>
   <key>NSAppTransportSecurity</key>
   <dict>
     <key>NSAllowsArbitraryLoads</key><true/>
