@@ -193,7 +193,18 @@ footer{grid-column:1/4;border-top:1px solid var(--line);background:var(--panel);
 .ob-ex small{display:block;font-family:inherit;color:var(--dim);font-size:11px;margin-bottom:4px;font-family:-apple-system,system-ui,sans-serif}
 .ob-tpl{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .ob-tpl .box{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--bg)}
-.ob-tpl .box b{display:block;margin-bottom:8px}
+.ob-tpl .box b{display:block}
+.ob-tpl .box.off{opacity:.6}
+.ob-bh{display:flex;align-items:center;gap:8px;margin-bottom:8px;min-height:30px}
+.ob-bh b{flex:1}
+.ob-use{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);cursor:pointer}
+.ob-use input{accent-color:var(--accent)}
+.ob-bh .ob-lbl{flex:1;height:30px !important;font-size:13px !important;font-weight:600}
+.ob-rm,.ob-x{border:0;background:none;color:var(--dim);cursor:pointer;font-size:20px;line-height:1;padding:0 4px}
+.ob-rm:hover,.ob-x:hover{color:var(--text)}
+.ob-x{margin-left:10px;font-size:24px}
+.ob-newkind{border:1px dashed var(--line2);background:transparent;color:var(--muted);border-radius:12px;cursor:pointer;min-height:60px;font-size:13px}
+.ob-newkind:hover{border-color:var(--accent);color:var(--accent)}
 .ob-row{display:flex;gap:6px;margin-bottom:5px;align-items:center}
 .ob-row input{flex:1;height:30px !important;font-family:var(--mono);font-size:12px !important;padding:0 8px !important}
 .ob-row button,.ob-add{border:1px solid var(--line2);background:var(--panel2);color:var(--muted);border-radius:7px;cursor:pointer;height:30px;padding:0 9px}
@@ -917,7 +928,10 @@ function selNewProject(){
   const ts = S.selItems.map(x => x.mtime).filter(Boolean);
   const dfmt = teamVal('date_format'), sep = teamVal('sep');
   const day = fmtProjDate(ts.length ? Math.min(...ts) : Date.now() / 1000, dfmt);
-  let ptype = localStorage.getItem('ptype') || 'video';
+  const tpls = teamVal('templates') || TEAM_DEF.templates;
+  const kinds = tplKeys(tpls).filter(k => !tpls[k].off);
+  let ptype = localStorage.getItem('ptype') || kinds[0] || 'los';
+  if(ptype !== 'los' && !kinds.includes(ptype)) ptype = kinds[0] || 'los';
   modal(`<h2>Nieuw project</h2>
     <label>Datum en naam</label>
     <div style="display:flex;gap:8px"><input type="text" id="npd" value="${day}" style="width:${dfmt === 'yymmdd' ? 90 : 120}px;font-family:var(--mono)"><input type="text" id="npn" placeholder="projectnaam" style="flex:1"></div>
@@ -926,7 +940,7 @@ function selNewProject(){
       <button class="btn" style="padding:3px 9px" id="npdt">Vandaag</button>
       <span>of typ zelf een datum (${dfmt})</span></div>
     <label>Soort</label>
-    <div class="kbtn"><button data-t="video">Video</button><button data-t="foto">Foto</button><button data-t="los">Los</button></div>
+    <div class="kbtn">${kinds.map(k => `<button data-t="${esc(k)}">${esc(tplLabel(k, tpls[k]))}</button>`).join('')}<button data-t="los">Los</button></div>
     <p style="color:var(--dim);font-size:12px;margin-top:12px">Daarna kies je in Finder waar het project moet komen: op een schijf of op deze Mac.</p>
     <div id="nperr" style="color:var(--warn);margin-top:10px"></div>
     <div class="actions"><button class="btn" onclick="closeModal()">Annuleren</button><button class="btn primary" id="npgo">Plaats kiezen…</button></div>`);
@@ -943,7 +957,10 @@ function selNewProject(){
     if(!n){ $('#nperr').textContent = 'Geef het project een naam.'; return; }
     localStorage.setItem('ptype', ptype);
     closeModal();
-    appPost(selPayload({type: 'new', pick: true, folder: d + sep + n, ptype}));
+    // de mappen meesturen: zo kent de app ook eigen soorten
+    const t = ptype === 'los' ? {folders: [], media: ''} : tpls[ptype];
+    const extra = (S.team && S.team.configured && t) ? {folders: t.folders || [], media: t.media || ''} : {};
+    appPost(selPayload(Object.assign({type: 'new', pick: true, folder: d + sep + n, ptype}, extra)));
   };
 }
 
@@ -2787,6 +2804,10 @@ const TEAM_DEF = {date_format: 'yymmdd', sep: '_', keep_years: 0, templates: {
   video: {folders: ['00_RENDER', '01_PROJECT', '02_MEDIA', '03_MUSIC', '04_ASSETS'], media: '02_MEDIA'},
   foto: {folders: ['00_FOTO_EXPORTS', '01_LR_CATALOG', '02_RAW_FOTOS'], media: '02_RAW_FOTOS'}}};
 const teamVal = k => (S.team && S.team[k] != null) ? S.team[k] : TEAM_DEF[k];
+// soorten projecten: video en foto vooraan, daarna eigen soorten; "off" = niet gebruiken
+const TPL_NAMES = {video: 'Video', foto: 'Foto'};
+const tplLabel = (k, t) => (t && t.label) || TPL_NAMES[k] || k;
+const tplKeys = tpl => ['video', 'foto'].filter(k => tpl[k]).concat(Object.keys(tpl).filter(k => k !== 'video' && k !== 'foto' && k !== 'los'));
 const DATE_FMTS = [['yymmdd', 'yymmdd'], ['yyyymmdd', 'yyyymmdd'], ['yyyy-mm-dd', 'yyyy-mm-dd']];
 const SEPS = [['_', 'Liggend streepje  _'], [' ', 'Spatie'], [' - ', 'Streepje  -']];
 function fmtProjDate(t, fmt){
@@ -2837,6 +2858,13 @@ function obShow(path, extra){
   obRender();
 }
 function obClose(){ $('#ob').classList.remove('show'); OB = null; }
+// Sluiten zonder alle stappen: instellingen aanpassen = niets bewaren; eerste keer = zoals "Later instellen"
+function obQuit(){
+  if(!OB) return;
+  if(OB.path === 'edit') return obClose();
+  obFinish(true);
+}
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && OB && $('#ob').classList.contains('show')) obQuit(); });
 // Eerste keer (browser): alleen als dit team nog niets ingesteld heeft
 function obMaybeBrowser(){
   if(inAppShell() || isMobile()) return;
@@ -2883,11 +2911,12 @@ function obJump(path, stepName){ OB.path = path; OB.step = Math.max(0, obSteps()
 function obRender(){
   if(!OB) return;
   const name = obSteps()[OB.step];
-  const top = `<div class="ob-top"><div class="mark">${OB_IC.db}</div><b>Free Space</b>${obDots()}</div>`;
+  const top = `<div class="ob-top"><div class="mark">${OB_IC.db}</div><b>Free Space</b>${obDots()}<button class="ob-x" id="obX" title="Sluiten (Esc)">&times;</button></div>`;
   const body = (OB_STEP[name] || (() => ''))();
   $('#obCard').onkeydown = null;
   $('#obCard').innerHTML = top + body;
   const w = OB_WIRE[name]; if(w) w();
+  $('#obX').onclick = obQuit;
   const b = $('#obBack'); if(b) b.onclick = () => {
     // vanuit de eerste stap van "aansluiten" terug naar het begin
     obGo(-1);
@@ -2944,15 +2973,21 @@ const OB_STEP = {
   folders(){
     const box = k => {
       const t = OB.templates[k] || {folders: [], media: ''};
+      const fixed = k === 'video' || k === 'foto', off = !!t.off;
       const rows = t.folders.map((f, i) => `<div class="ob-row"><input type="text" data-k="${k}" data-i="${i}" value="${esc(f)}"><button data-del="${k}" data-i="${i}" title="Weg">&times;</button></div>`).join('');
       const opts = ['<option value="">Bovenaan in het project</option>'].concat(t.folders.filter(Boolean).map(f => `<option ${f === t.media ? 'selected' : ''}>${esc(f)}</option>`)).join('');
-      return `<div class="box"><b>${k === 'video' ? 'Video' : 'Foto'}</b>${rows}<button class="ob-add" data-add="${k}">+ map</button>
+      const head = fixed
+        ? `<div class="ob-bh"><b>${esc(tplLabel(k, t))}</b><label class="ob-use"><input type="checkbox" data-use="${k}" ${off ? '' : 'checked'}> gebruiken</label></div>`
+        : `<div class="ob-bh"><input type="text" class="ob-lbl" data-lbl="${k}" value="${esc(t.label || '')}" placeholder="Naam, bv. Audio"><button class="ob-rm" data-rm="${k}" title="Deze soort weghalen">&times;</button></div>`;
+      if(off) return `<div class="box off">${head}<p class="sub" style="margin:6px 0 0;font-size:12px">Staat uit: deze soort verschijnt niet bij een nieuw project.</p></div>`;
+      return `<div class="box">${head}${rows}<button class="ob-add" data-add="${k}">+ map</button>
         <label class="l" style="margin-top:12px">Bestanden van de kaart komen in</label><select data-media="${k}">${opts}</select>
         ${OB.app ? `<button class="ob-add" style="margin-top:8px" data-pick="${k}">Overnemen uit een bestaand project…</button>` : ''}</div>`;
     };
     return `<h2>Wat zit er in een projectmap?</h2>
-      <p class="sub">Deze mappen maakt Free Space aan bij een nieuw project. Een submap typ je met een schuine streep, bv. <code>02_MEDIA/VIDEO</code>.</p>
-      <div class="ob-tpl">${box('video')}${box('foto')}</div>
+      <p class="sub">Deze mappen maakt Free Space aan bij een nieuw project. Een submap typ je met een schuine streep, bv. <code>02_MEDIA/VIDEO</code>.
+      Zet een soort uit als je ze niet gebruikt, of voeg een eigen soort toe.</p>
+      <div class="ob-tpl">${tplKeys(OB.templates).map(box).join('')}<button class="ob-newkind" id="obNewKind">+ Eigen soort</button></div>
       <div class="ob-msg" id="obMsg"></div>` + obNav(OB.path === 'edit' ? 'Bewaren' : 'Verder');
   },
   keep(){
@@ -3005,13 +3040,10 @@ const OB_STEP = {
 
 function obSummary(o){
   const tpl = o.templates || {};
-  const v = tpl.video || {}, f = tpl.foto || {};
   return `<div class="ob-sum">
     ${o.mode === 'team' && o.url ? `<div><span>Catalogus</span><code>${esc(o.url)}</code></div>` : ''}
     <div><span>Projectmappen</span><code>${esc(exampleName(o.date_format || 'yymmdd', o.sep || '_'))}</code></div>
-    <div><span>Video</span><code>${esc((v.folders || []).join(', ') || '–')}</code></div>
-    <div><span>Foto</span><code>${esc((f.folders || []).join(', ') || '–')}</code></div>
-    <div><span>Kaarten naar</span><code>${esc(v.media || 'projectmap')}</code></div></div>`;
+    ${tplKeys(tpl).map(k => `<div><span>${esc(tplLabel(k, tpl[k]))}</span><code>${tpl[k].off ? 'uit' : esc((tpl[k].folders || []).join(', ') || '–')}</code></div>`).join('')}</div>`;
 }
 
 const OB_WIRE = {
@@ -3061,6 +3093,16 @@ const OB_WIRE = {
     const read = () => {
       document.querySelectorAll('.ob-row input').forEach(i => { OB.templates[i.dataset.k].folders[+i.dataset.i] = i.value.trim().replace(/^\/+|\/+$/g, ''); });
       document.querySelectorAll('[data-media]').forEach(s => { OB.templates[s.dataset.media].media = s.value; });
+      document.querySelectorAll('[data-lbl]').forEach(i => { OB.templates[i.dataset.lbl].label = i.value.trim(); });
+    };
+    document.querySelectorAll('[data-use]').forEach(c => c.onchange = () => { read(); OB.templates[c.dataset.use].off = !c.checked; obRender(); });
+    document.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => { read(); delete OB.templates[b.dataset.rm]; obRender(); });
+    $('#obNewKind').onclick = () => {
+      read();
+      let n = 1; while(OB.templates['eigen' + n]) n++;
+      OB.templates['eigen' + n] = {label: '', folders: [''], media: ''};
+      obRender();
+      const i = document.querySelector(`[data-lbl="eigen${n}"]`); if(i) i.focus();
     };
     document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => { read(); OB.templates[b.dataset.add].folders.push(''); obRender();
       const ins = document.querySelectorAll(`.ob-row input[data-k="${b.dataset.add}"]`); if(ins.length) ins[ins.length - 1].focus(); });
@@ -3073,10 +3115,11 @@ const OB_WIRE = {
     document.querySelectorAll('.ob-row input').forEach(i => i.onchange = () => { read(); fillSel(i.dataset.k); });
     $('#obNext').onclick = () => {
       read();
-      for(const k of ['video', 'foto']){
+      for(const k of tplKeys(OB.templates)){
         const t = OB.templates[k];
-        t.folders = t.folders.filter(Boolean);
+        t.folders = (t.folders || []).filter(Boolean);
         if(t.media && !t.folders.includes(t.media)) t.media = '';
+        if(!(k in TPL_NAMES) && !t.label){ obMsg('Geef elke eigen soort een naam, of haal ze weg met het kruisje.', 'err'); return; }
       }
       if(OB.path === 'edit') return obSaveEdit();
       obGo(1);

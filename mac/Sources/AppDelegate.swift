@@ -355,7 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         macItem.submenu = macSub
         menu.addItem(macItem)
-        menu.addItem(withTitle: "Mapstructuren voor projecten…", action: #selector(editTemplates), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Mapstructuren voor projecten…", action: #selector(teamSettings), keyEquivalent: "").target = self
         menu.addItem(.separator())
         fillCatalogMenu(menu, withShortcuts: false)
         menu.addItem(.separator())

@@ -88,7 +88,12 @@ final class Offload {
                 rescan = Offload.volumeRoot(v)
             }
             let ptype = target["ptype"] as? String ?? "video"
-            let tpl = Prefs.templates[ptype] ?? Prefs.templates["los"]!
+            // de pagina stuurt de mappen mee (ook voor eigen soorten); anders de mappen van deze Mac
+            var tpl = Prefs.templates[ptype] ?? Prefs.templates["los"]!
+            if let f = target["folders"] as? [String] {
+                tpl = (f.map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")) }.filter { !$0.isEmpty && !$0.contains("..") },
+                       (target["media"] as? String ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/ ")))
+            }
             let proj = vol.appendingPathComponent(folder, isDirectory: true)
             do {
                 try FileManager.default.createDirectory(at: proj, withIntermediateDirectories: true)
