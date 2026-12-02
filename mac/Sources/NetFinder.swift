@@ -123,6 +123,20 @@ enum NetFinder {
             let d = UserDefaults.standard
             if let id = r["catalog_id"] as? String, !id.isEmpty { d.set(id, forKey: "cid.\(c.id)") }
             if let names = r["disk_names"] as? [String], !names.isEmpty { d.set(Array(names.prefix(200)), forKey: "disks.\(c.id)") }
+            // heeft de catalogus zelf nog geen naam? Dan de naam die je hem op deze Mac gaf (zo zien collega's dezelfde naam)
+            let team = r["team"] as? [String: Any]
+            if team?["_meta"] != nil, ((team?["team_name"] as? String) ?? "").isEmpty, !c.name.isEmpty {
+                _ = try? API.post(base, "api/team", ["settings": ["team_name": c.name], "by": Prefs.userName ?? ""])
+                appLog("\(c.name): naam doorgegeven aan de catalogus")
+            }
+        }
+    }
+
+    /// Een catalogus kreeg op deze Mac een nieuwe naam: ook in de catalogus zelf zetten.
+    static func pushName(_ c: Catalog) {
+        guard !c.isLocalOnly, let base = c.baseURL, !c.name.isEmpty else { return }
+        DispatchQueue.global().async {
+            _ = try? API.post(base, "api/team", ["settings": ["team_name": c.name], "by": Prefs.userName ?? ""])
         }
     }
 

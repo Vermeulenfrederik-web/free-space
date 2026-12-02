@@ -602,7 +602,10 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
             return
         }
         guard mode == .online else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self.web.reload() }
+        // niet de hele pagina herladen (dan sta je terug op de startpagina): alleen de lijst bijwerken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            self.web.evaluateJavaScript("if(window.loadDisks) loadDisks(); if(window.refreshColsKeep) refreshColsKeep();", completionHandler: nil)
+        }
     }
 
     func runJS(_ js: String) { web.evaluateJavaScript(js, completionHandler: nil) }

@@ -698,6 +698,13 @@ def get_team(con):
             continue
         meta[r["key"]] = {"updated": r["updated"], "by": r["by"]}
     out["_meta"] = meta
+    if not out.get("configured"):
+        # een catalogus die al schijven heeft is in gebruik: nooit het welkomstscherm tonen
+        try:
+            if con.execute("SELECT 1 FROM disks LIMIT 1").fetchone():
+                out["configured"] = True
+        except sqlite3.Error:
+            pass
     return out
 
 

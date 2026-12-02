@@ -62,7 +62,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func showWelcomeAgain() { main.showWelcome() }
+
+    /// Miniaturen in de kopieën op deze Mac: aan of uit. Uit vraagt of de bestaande weg mogen.
+    @objc private func toggleOfflineThumbs() {
+        let store = CatalogStore.shared
+        let copies = store.catalogs.filter { !$0.isLocalOnly }
+        let dirs = copies.map { store.folder(for: $0.id).appendingPathComponent("thumbs") }
+        if Prefs.offlineThumbs {
+            var bytes: Int64 = 0
+            for d in dirs { bytes += AppDelegate.folderSize(d) }
+            let a = NSAlert()
+            a.messageText = "Miniaturen niet meer op deze Mac bewaren?"
+            a.informativeText = "Als je verbonden bent, zie je de miniaturen gewoon via Home Assistant. Zonder verbinding zie je ze dan niet.\n\nNu staan er \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) aan miniaturen op deze Mac. Catalogi die alleen op deze Mac staan, houden hun miniaturen altijd."
+            a.addButton(withTitle: "Uitzetten en wissen")
+            a.addButton(withTitle: "Alleen uitzetten")
+            a.addButton(withTitle: "Annuleren")
+            NSApp.activate(ignoringOtherApps: true)
+            let r = a.runModal()
+            if r == .alertThirdButtonReturn { return }
+            Prefs.offlineThumbs = false
+            if r == .alertFirstButtonReturn {
+                for d in dirs { try? FileManager.default.removeItem(at: d) }
+                appLog("Miniaturen op deze Mac gewist (\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)))")
+            }
+        } else {
+            Prefs.offlineThumbs = true
+        }
+        appLog("Miniaturen offline bewaren: \(Prefs.offlineThumbs)")
+        LocalServer.shared.stop()
+        main.reconnect()          // de kopie opnieuw starten met de nieuwe instelling
+    }
+
+    static func folderSize(_ url: URL) -> Int64 {
+        guard let en = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        var total: Int64 = 0
+        for case let f as URL in en {
+            total += Int64((try? f.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        return total
+    }
+
+    @objc private func goHome() {
+        showWindow()
+        main.runJS("if(window.goHome) goHome();")
+    }
+
+    @objc private func whereFits() {
+        showWindow()
+        main.runJS("if(window.goHome){ goHome(); fitDialog('ssd'); }")
+    }
     @objc private func checkUpdates() { Updater.shared.check(manual: true) }
+
+    /// Het logboek openen (handig om door te sturen als er iets misloopt).
+    @objc private func showLog() {
+        let url = appLogDir.appendingPathComponent("app.log")
+        if !FileManager.default.fileExists(atPath: url.path) { appLog("Logboek geopend") }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
 
     @objc private func inviteColleague() {
         guard let c = CatalogStore.shared.selected else { return }
@@ -151,6 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // menubalk-icoontje
         let jobs = Jobs.shared
         menu.addItem(withTitle: "Free Space openen", action: #selector(showWindow), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Waar past een project?", action: #selector(whereFits), keyEquivalent: "").target = self
         menu.addItem(.separator())
         for st in [jobs.cardStatus, Offload.shared.status] where !st.isEmpty {
             let it = NSMenuItem(title: st, action: nil, keyEquivalent: "")
@@ -190,8 +247,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(head)
             for u in disks {
                 let name = Jobs.volumeName(u)
-                let item = NSMenuItem(title: name, action: nil, keyEquivalent: "")
+                let dp = Prefs.disk(name)
+                let catName = CatalogStore.shared.catalogs.first { $0.id == dp?.catalogID }?.name
+                let tag = dp?.mode == "never" ? "persoonlijk, niet indexeren" : (catName ?? "nog niet gekend")
+                let item = NSMenuItem(title: "\(name)  –  \(tag)", action: nil, keyEquivalent: "")
                 let sub = NSMenu()
+                let cats = CatalogStore.shared.catalogs
+                if cats.count > 1 || dp?.catalogID.isEmpty == false {
+                    let h = NSMenuItem(title: "Hoort bij", action: nil, keyEquivalent: "")
+                    h.isEnabled = false
+                    sub.addItem(h)
+                    for c in cats {
+                        let it = NSMenuItem(title: c.name, action: #selector(setDiskCatalog(_:)), keyEquivalent: "")
+                        it.target = self
+                        it.representedObject = [name, c.id]
+                        it.state = dp?.catalogID == c.id ? .on : .off
+                        it.indentationLevel = 1
+                        sub.addItem(it)
+                    }
+                    sub.addItem(.separator())
+                }
                 let now = NSMenuItem(title: "Nu indexeren", action: #selector(indexDiskNow(_:)), keyEquivalent: "")
                 now.target = self
                 now.representedObject = u
@@ -253,6 +328,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         auto.target = self
         auto.state = Prefs.autoIndex ? .on : .off
         menu.addItem(auto)
+        let ot = NSMenuItem(title: "Miniaturen ook offline bewaren", action: #selector(toggleOfflineThumbs), keyEquivalent: "")
+        ot.target = self
+        ot.state = Prefs.offlineThumbs ? .on : .off
+        ot.toolTip = "Uit: miniaturen van Home Assistant worden niet op deze Mac bewaard. Dat spaart plaats; zonder verbinding zie je dan geen miniaturen."
+        menu.addItem(ot)
         let daily = NSMenuItem(title: "Mac dagelijks bijwerken", action: #selector(toggleDaily), keyEquivalent: "")
         daily.target = self
         daily.state = Prefs.macDaily ? .on : .off
@@ -387,6 +467,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let a = sender.representedObject as? [String], a.count == 2 else { return }
         let cid = Prefs.disk(a[0])?.catalogID ?? ""          // catalogus nog niet gekend: wordt bij indexeren opgezocht
         Prefs.setDisk(a[0], DiskPref(catalogID: cid, mode: a[1], thumbs: Prefs.disk(a[0])?.thumbs))
+        DiskWatcher.shared.refresh()
+    }
+    @objc private func setDiskCatalog(_ sender: NSMenuItem) {
+        guard let a = sender.representedObject as? [String], a.count == 2 else { return }
+        let p = Prefs.disk(a[0])
+        Prefs.setDisk(a[0], DiskPref(catalogID: a[1], mode: p?.mode ?? "auto", thumbs: p?.thumbs))
+        appLog("Schijf \(a[0]): hoort voortaan bij \(CatalogStore.shared.catalogs.first { $0.id == a[1] }?.name ?? a[1])")
         DiskWatcher.shared.refresh()
     }
     @objc private func setMacCatalog(_ sender: NSMenuItem) {
@@ -555,6 +642,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             store.setEtag(c.id, nil)
         }
         store.update(edited)
+        if edited.name != c.name { NetFinder.pushName(edited) }      // collega's zien dezelfde naam
         main.rebuildPopup()
         main.connect()
         if edited.keepLocal { SyncManager.shared.sync(edited) }
@@ -596,6 +684,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         app.addItem(withTitle: "Collega uitnodigen…", action: #selector(inviteColleague), keyEquivalent: "").target = self
         app.addItem(withTitle: "Welkomstscherm opnieuw tonen", action: #selector(showWelcomeAgain), keyEquivalent: "").target = self
         app.addItem(withTitle: "Zoeken naar updates…", action: #selector(checkUpdates), keyEquivalent: "").target = self
+        app.addItem(withTitle: "Logboek tonen", action: #selector(showLog), keyEquivalent: "").target = self
         app.addItem(.separator())
         app.addItem(withTitle: "Verberg Free Space", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(.separator())
@@ -621,6 +710,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         win.addItem(withTitle: "Minimaliseer", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         win.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         win.addItem(withTitle: "Free Space", action: #selector(showWindow), keyEquivalent: "0").target = self
+        win.addItem(.separator())
+        win.addItem(withTitle: "Startpagina", action: #selector(goHome), keyEquivalent: "H").target = self
+        win.addItem(withTitle: "Waar past een project?", action: #selector(whereFits), keyEquivalent: "").target = self
         NSApp.windowsMenu = win
 
         NSApp.mainMenu = bar

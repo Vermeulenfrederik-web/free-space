@@ -35,6 +35,12 @@ enum Prefs {
         set { d.set(newValue, forKey: "autoCard") }
     }
 
+    /// Miniaturen ook in de kopie op deze Mac bewaren (dan zie je ze ook zonder verbinding). Uit = plaats sparen.
+    static var offlineThumbs: Bool {
+        get { d.object(forKey: "offlineThumbs") as? Bool ?? true }
+        set { d.set(newValue, forKey: "offlineThumbs") }
+    }
+
     /// De Mac zelf één keer per dag bijwerken.
     static var macDaily: Bool {
         get { d.object(forKey: "macDaily") as? Bool ?? true }

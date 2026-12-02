@@ -66,8 +66,10 @@ enum API {
         throw NetError(message: "Versturen naar de catalogus mislukt: \(lastError.localizedDescription)")
     }
 
+    /// Antwoordt de catalogus? Een drukke Home Assistant (Pi) mag wat trager zijn: één keer opnieuw proberen.
     static func reachable(_ base: URL) -> Bool {
-        (try? get(base, "api/status", timeout: 3)) != nil
+        if (try? get(base, "api/status", timeout: 5)) != nil { return true }
+        return (try? get(base, "api/status", timeout: 8)) != nil
     }
 
     /// Stuurt een ingelezen schijf naar de catalogus, in stukken (zoals de webpagina).

@@ -47,6 +47,11 @@ body.side-off .logo{width:auto}
 .spacer{flex:1}
 
 aside{border-right:1px solid var(--line);overflow:auto;padding:14px 10px;background:var(--panel)}
+.side-h.grp{gap:8px}
+.side-h.grp>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.side-h.grp>span:last-child{white-space:nowrap;flex:none}
+.gsort{background:none;border:0;padding:0 0 0 6px;color:var(--dim);font:inherit;letter-spacing:inherit;text-transform:none;cursor:pointer}
+.gsort:hover{color:var(--accent)}
 .side-h{font-size:11px;text-transform:uppercase;letter-spacing:.8px;color:var(--dim);margin:4px 8px 10px;display:flex;justify-content:space-between}
 .disk{padding:10px 10px 11px;border-radius:9px;cursor:pointer;margin-bottom:4px;border:1px solid transparent}
 .disk:hover{background:var(--panel2)}
@@ -433,7 +438,7 @@ body.ro .capsel{pointer-events:none;opacity:.7}
 <div class="app">
   <header>
     <button class="sidetog" id="sideTog" title="Zijbalk met schijven tonen of verbergen"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
-    <div class="logo"><div class="mark"><svg width="17" height="17" viewBox="0 0 24 24" fill="#0c1a3a"><path d="M6,2H18A2,2 0 0,1 20,4V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V4A2,2 0 0,1 6,2M12,4A6,6 0 0,0 6,10C6,13.31 8.69,16 12.1,16L11.22,13.77C10.95,13.29 11.11,12.68 11.59,12.4L12.45,11.9C12.93,11.63 13.54,11.79 13.82,12.27L15.74,14.69C17.12,13.59 18,11.9 18,10A6,6 0 0,0 12,4M12,9A1,1 0 0,1 13,10A1,1 0 0,1 12,11A1,1 0 0,1 11,10A1,1 0 0,1 12,9M7,18A1,1 0 0,0 6,19A1,1 0 0,0 7,20A1,1 0 0,0 8,19A1,1 0 0,0 7,18M12.09,13.27L14.58,19.58L17.17,18.08L12.95,12.77L12.09,13.27Z"/></svg></div>Free Space</div>
+    <div class="logo" id="logoHome" title="Naar de startpagina" style="cursor:pointer"><div class="mark"><svg width="17" height="17" viewBox="0 0 24 24" fill="#0c1a3a"><path d="M6,2H18A2,2 0 0,1 20,4V20A2,2 0 0,1 18,22H6A2,2 0 0,1 4,20V4A2,2 0 0,1 6,2M12,4A6,6 0 0,0 6,10C6,13.31 8.69,16 12.1,16L11.22,13.77C10.95,13.29 11.11,12.68 11.59,12.4L12.45,11.9C12.93,11.63 13.54,11.79 13.82,12.27L15.74,14.69C17.12,13.59 18,11.9 18,10A6,6 0 0,0 12,4M12,9A1,1 0 0,1 13,10A1,1 0 0,1 12,11A1,1 0 0,1 11,10A1,1 0 0,1 12,9M7,18A1,1 0 0,0 6,19A1,1 0 0,0 7,20A1,1 0 0,0 8,19A1,1 0 0,0 7,18M12.09,13.27L14.58,19.58L17.17,18.08L12.95,12.77L12.09,13.27Z"/></svg></div>Free Space</div>
     <div class="search">
       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
       <input id="q" type="text" placeholder="Zoek mappen en bestanden op naam…" autocomplete="off">
@@ -546,11 +551,36 @@ document.querySelectorAll('#tabs .tab').forEach(t => t.onclick = () => {
 });
 
 // ---------------------------------------------------------------- schijven (zijbalk)
+// zijbalk sorteren: op naam (schijf 2 voor schijf 10) of op vrije ruimte. Klik op het woordje in de kop van een groep.
+const natCmp = (a, b) => String(a || '').localeCompare(String(b || ''), 'nl', {numeric: true, sensitivity: 'base'});
+const dsortHow = () => localStorage.getItem('sideSort') === 'free' ? 'free' : 'name';
+function sortDisks(list){
+  const free = d => { const f = freeNow(d); return f == null ? -1 : f; };
+  const cmp = dsortHow() === 'free' ? (a, b) => free(b) - free(a) || natCmp(a.name, b.name) : (a, b) => natCmp(a.name, b.name);
+  return list.slice().sort(cmp);
+}
+function sortBtn(){
+  return dsortHow() === 'free'
+    ? '<button class="gsort" title="Gesorteerd op vrije ruimte, meeste bovenaan. Klik om op naam te sorteren.">vrije ruimte ↓</button>'
+    : '<button class="gsort" title="Gesorteerd op naam. Klik om op vrije ruimte te sorteren.">naam ↓</button>';
+}
+function toggleDsort(e){
+  if(e) e.stopPropagation();
+  try{ localStorage.setItem('sideSort', dsortHow() === 'free' ? 'name' : 'free'); }catch(x){}
+  loadDisks();
+}
+
 async function loadDisks(){
-  S.disks = await api('/api/disks');
+  S.disks = sortDisks(await api('/api/disks'));
   const hadDisk = !!S.disk;
-  if(S.disk) S.disk = S.disks.find(d => d.id === S.disk.id) || null;
-  const groups = [['kaart','Kaarten'], ['ssd','SSD · werkschijven'], ['hdd','HDD'], [null,'Type onbekend'], ['intern','Intern · Mac']];
+  let moved = null;
+  if(S.disk){
+    const old = S.disk;
+    S.disk = S.disks.find(d => d.id === old.id) || null;
+    // de catalogus werd vernieuwd (bv. nieuwe kopie op de Mac) en de schijf kreeg een ander nummer: dezelfde schijf terugzoeken
+    if(!S.disk) moved = S.disks.find(d => (old.uuid && d.uuid === old.uuid) || d.name === old.name) || null;
+  }
+  const groups = [['kaart','Kaarten'], ['ssd','SSD'], ['hdd','HDD'], [null,'Type onbekend'], ['intern','Intern · Mac']];
   let html = '';
   const now = Date.now() / 1000;
   // een kaart staat in de zijbalk zolang ze aangesloten is, en nog een uur daarna
@@ -563,16 +593,19 @@ async function loadDisks(){
   for(const [k, label] of groups){
     const list = S.disks.filter(d => (d.kind || null) === k && !online(d) && (k !== 'kaart' || cardVisible(d)));
     if(!list.length) continue;
-    html += `<div class="side-h grp"><span>${label}</span><span>${list.length}</span></div>` + list.map(diskCard).join('');
+    const sb = (k === 'ssd' || k === 'hdd') ? sortBtn() : '';
+    html += `<div class="side-h grp"><span>${label}</span><span>${sb}<span style="margin-left:8px">${list.length}</span></span></div>` + list.map(diskCard).join('');
   }
   $('#disks').innerHTML = html || '<div class="empty" style="padding:20px 8px">Nog geen schijven.</div>';
   document.querySelectorAll('.disk').forEach(el => el.onclick = () => openDisk(+el.dataset.id));
+  document.querySelectorAll('#disks .gsort').forEach(b => b.onclick = toggleDsort);
   document.querySelectorAll('.disk .tb').forEach(b => b.onclick = e => { e.stopPropagation(); thumbClick(b.dataset.tn); });
   document.querySelectorAll('.disk .ej').forEach(b => b.onclick = e => { e.stopPropagation(); b.disabled = true; b.style.opacity = '.4'; appPost({cmd: 'eject', name: b.dataset.ej}); });
   const tot = S.disks.reduce((a,d)=>a+(d.total_size||0),0), files = S.disks.reduce((a,d)=>a+(d.file_count||0),0);
   $('#ftTotal').textContent = `${S.disks.length} schijven · ${num(files)} bestanden · ${fmtBytes(tot)}`;
   if(!S.disk && S.view === 'browse' && $('#cols .home')) renderHome();
   // de geopende schijf of kaart is er niet meer (bv. kaart uitgeworpen): terug naar het begin
+  if(hadDisk && !S.disk && moved && S.view === 'browse') return openDisk(moved.id);
   if(hadDisk && !S.disk && S.view === 'browse') return welcome();
   const ev = await api('/api/events');
   $('#events').innerHTML = ev.slice(0,6).map(e => `<div style="margin-bottom:8px"><span style="color:var(--text)">${esc(e.disk_name||'?')}</span> ${esc(e.kind)}<br>${fmtDateTime(e.ts)} · ${esc(e.user)}</div>`).join('') || 'Nog niets';
@@ -695,7 +728,7 @@ function renderHome(){
   const tile = (id, icon, title, sub, extra, cls) => `<button class="htile ${cls || ''}" id="${id}"><span class="hic">${icon}</span><b>${title}</b><span class="hsub">${sub}</span>${extra ? `<span class="hx">${extra}</span>` : ''}</button>`;
   let tiles = cards.map(d => tile('hcard' + d.id, HOME_ICONS.card, esc(d.name), 'Kaart is aangesloten', `${num(d.file_count || 0)} bestanden`, 'hot')).join('');
   const ssdFree = store.filter(d => d.kind === 'ssd').map(freeNow).filter(x => x != null);
-  tiles += tile('hfit', HOME_ICONS.fit, 'Waar past een project?', 'SSD\'s met de meeste vrije plaats eerst', ssdFree.length ? 'Meeste: ' + fmtBytes(Math.max(...ssdFree)) + ' vrij' : '');
+  tiles += tile('hfit', HOME_ICONS.fit, 'Waar past een project?', 'SSD\'s en HDD\'s met de meeste vrije plaats eerst', ssdFree.length ? 'Meeste: ' + fmtBytes(Math.max(...ssdFree)) + ' vrij' : '');
   tiles += tile('hfull', HOME_ICONS.full, 'Bijna vol', 'Schijven die voor meer dan 90% vol zijn', full.length ? `<span style="color:var(--warn)">${full.length} ${full.length === 1 ? 'schijf' : 'schijven'}</span>` : 'Geen');
   tiles += tile('hdup', HOME_ICONS.dup, 'Wat staat er dubbel?', 'Plaats terugwinnen', '');
   tiles += tile('hrec', HOME_ICONS.recent, 'Recent', 'Laatste projecten, nieuwste bovenaan', '');
@@ -711,7 +744,7 @@ function renderHome(){
   const hq = $('#hq');
   hq.oninput = () => { const q = $('#q'); q.value = hq.value; q.focus(); q.setSelectionRange(q.value.length, q.value.length); q.dispatchEvent(new Event('input')); };
   cards.forEach(d => $('#hcard' + d.id).onclick = () => openDisk(d.id));
-  $('#hfit').onclick = () => fitDialog();
+  $('#hfit').onclick = () => fitDialog('ssd');
   $('#hdel').onclick = () => deletableDialog();
   if(!S.deletableLoaded){ S.deletableLoaded = true; api('/api/deletable').then(r => { S.deletable = r; renderHome(); }).catch(() => {}); }
   $('#hfull').onclick = () => diskListDialog('Bijna vol', 'Schijven die voor meer dan 90% vol zijn. Zet hier liefst niets meer op.', full.sort((a, b) => fullPct(b) - fullPct(a)));
@@ -747,15 +780,22 @@ function deletableDialog(){
     closeModal(); document.querySelector('#tabs .tab[data-v="projects"]').click(); setTimeout(() => projectInspector(el.dataset.n), 300);
   });
 }
-function fitDialog(){
-  const ssd = (S.disks || []).filter(d => d.kind === 'ssd');
-  const known = ssd.filter(d => freeNow(d) != null).sort((a, b) => freeNow(b) - freeNow(a));
-  const unknown = ssd.filter(d => freeNow(d) == null);
+function fitDialog(kind){
+  kind = kind || localStorage.getItem('fitKind') || 'ssd';
+  try{ localStorage.setItem('fitKind', kind); }catch(e){}
+  const list = (S.disks || []).filter(d => d.kind === kind);
+  const known = list.filter(d => freeNow(d) != null).sort((a, b) => freeNow(b) - freeNow(a));
+  const unknown = list.filter(d => freeNow(d) == null);
   const rows = known.map(d => diskRowHtml(d, fmtBytes(freeNow(d)) + ' vrij'))
     .concat(unknown.map(d => diskRowHtml(d, '<span style="color:var(--dim)">grootte onbekend</span>')));
-  modal(`<h2>Waar past een project?</h2><p>Alle SSD's, met de meeste vrije plaats bovenaan.${unknown.length ? ' Bij "grootte onbekend": stel rechts bij de schijf de grootte in.' : ''}</p>
-    <div class="list" style="max-height:420px">${rows.join('') || '<div style="padding:8px">Nog geen SSD\'s in de catalogus.</div>'}</div>
+  const label = kind === 'ssd' ? 'SSD' : 'HDD';
+  const tab = (k, l) => `<button data-k="${k}" class="${k === kind ? 'on' : ''}">${l}</button>`;
+  modal(`<h2>Waar past een project?</h2>
+    <div class="ob-chips" style="margin:10px 0 12px">${tab('ssd', "SSD's")}${tab('hdd', "HDD's")}</div>
+    <p>Alle ${label}'s, met de meeste vrije plaats bovenaan.${unknown.length ? ' Bij "grootte onbekend": stel rechts bij de schijf de grootte in.' : ''}</p>
+    <div class="list" style="max-height:420px">${rows.join('') || `<div style="padding:8px">Nog geen ${label}'s in de catalogus.</div>`}</div>
     <div class="actions"><button class="btn" onclick="closeModal()">Sluiten</button></div>`);
+  document.querySelectorAll('#modal .ob-chips button').forEach(b => b.onclick = () => fitDialog(b.dataset.k));
   document.querySelectorAll('#modal .lrow').forEach(el => el.onclick = () => { closeModal(); openDisk(+el.dataset.id); });
 }
 
@@ -2800,6 +2840,7 @@ function obClose(){ $('#ob').classList.remove('show'); OB = null; }
 // Eerste keer (browser): alleen als dit team nog niets ingesteld heeft
 function obMaybeBrowser(){
   if(inAppShell() || isMobile()) return;
+  if((S.disks || []).length) return;                    // catalogus in gebruik: nooit opnieuw instellen
   if(S.team && !S.team.configured && !localStorage.getItem('obDone')) obShow('new');
 }
 // De app roept dit op nadat ze haar gegevens (window.__scPrefs) doorgaf.
@@ -2941,7 +2982,7 @@ const OB_STEP = {
   find(){
     const found = OB.found;
     const list = found == null ? '<div class="ob-msg busy">Zoeken op het netwerk…</div>'
-      : found.length ? '<div class="ob-found">' + found.map((f, i) => `<button data-f="${i}">${OB_IC.team}<div><b>${esc(f.team && f.team.team_name || f.name || 'Free Space')}</b><small>${esc(f.url)}</small></div></button>`).join('') + '</div>'
+      : found.length ? '<div class="ob-found">' + found.map((f, i) => `<button data-f="${i}">${OB_IC.team}<div><b>${esc(f.name || (f.team && f.team.team_name) || 'Free Space')}</b><small>${esc(f.url)}</small></div></button>`).join('') + '</div>'
       : '<p class="sub" style="margin:0">Niets gevonden op dit netwerk. Vul het adres hieronder in.</p>';
     return `<h2>Bestaande catalogus openen</h2>
       <p class="sub">Kies de catalogus die Free Space vond, of vul het adres in, bv. dat van je collega.</p>
@@ -3091,7 +3132,7 @@ function obProbeResult(r){
   if(name === 'find'){
     const t = r.team || {};
     obRender();
-    obMsg(`Gevonden: ${t.team_name || 'Free Space'}${nd}`, 'ok');
+    obMsg(`Gevonden: ${r.name || t.team_name || 'Free Space'}${nd}`, 'ok');
     const n = $('#obNext'); if(n){ n.disabled = false; n.style.opacity = 1; }
     return;
   }
@@ -3114,7 +3155,7 @@ function obFindResult(list){
 function obAfterProbeNew(){
   const r = OB.probe;
   if(r && ((r.team && r.team.configured) || (r.disks || 0) > 0)){
-    OB.teamName = OB.teamName || r.team.team_name || '';
+    OB.teamName = OB.teamName || r.team.team_name || r.name || '';
     OB.path = 'join'; OB.step = obSteps().indexOf('joinSum'); obRender(); return;
   }
   obGo(1);
@@ -3122,7 +3163,7 @@ function obAfterProbeNew(){
 function obAfterProbeJoin(){
   // aansluiten vraagt nooit naar projectmappen: die horen bij het team (of de standaard als het team nog niets instelde)
   const r = OB.probe;
-  OB.teamName = (r && r.team && r.team.team_name) || OB.teamName || '';
+  OB.teamName = (r && r.team && r.team.team_name) || (r && r.name) || OB.teamName || '';
   obGo(1);
 }
 // "Overnemen uit een bestaand project": de app geeft de mappen terug
@@ -3172,6 +3213,9 @@ async function obSaveEdit(){
 
 // ---------------------------------------------------------------- start
 $('#ftTeam').onclick = e => { e.preventDefault(); obEdit(); };
+// logo linksboven: terug naar de startpagina
+function goHome(){ closeModal(); $('#q').value = ''; welcome(); }
+$('#logoHome').onclick = goHome;
 $('#mbackMain').onclick = mobileBack;
 $('#mbackDetail').onclick = mobileBack;
 setM('list');

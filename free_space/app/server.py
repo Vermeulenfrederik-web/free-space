@@ -18,11 +18,14 @@ import threading
 import time
 import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+import urllib.parse
+import urllib.request
+import urllib.error
 from urllib.parse import urlparse, parse_qs
 
 import catalog
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 PORT = int(os.environ.get("PORT", "8099"))
 # Kopie op een Mac (Mac-app): alleen lezen, alleen bereikbaar op die Mac zelf.
 READONLY = os.environ.get("CATALOG_READONLY") == "1"
@@ -494,6 +497,25 @@ def not_backed(disk_id, limit=2000):
 
 
 THUMB_DIR = None
+# Kopie op een Mac: waar de echte catalogus staat, en of miniaturen ook op de Mac bewaard worden
+REMOTE = (os.environ.get("CATALOG_REMOTE") or "").rstrip("/")
+THUMB_CACHE = os.environ.get("CATALOG_THUMB_CACHE", "1") == "1"
+REMOTE_DOWN = {"until": 0}
+
+
+def remote_thumb(key):
+    if time.time() < REMOTE_DOWN["until"]:
+        return None                        # Home Assistant antwoordde net niet: even niet meer proberen
+    try:
+        url = REMOTE + "/api/thumb_key?" + urllib.parse.urlencode({"k": key})
+        with urllib.request.urlopen(url, timeout=3) as r:
+            data = r.read()
+        return data if len(data) >= 300 else None
+    except urllib.error.HTTPError:
+        return None
+    except Exception:
+        REMOTE_DOWN["until"] = time.time() + 60
+        return None
 
 
 def thumb_dir():
@@ -707,14 +729,30 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(catalog.dubbel_missing(con, q["name"].lower(), int(q["disk"])))
         if p == "/api/filelist":
             return self.send_json(catalog.file_list(con, int(q["disk"]), q.get("mode", "backed"), q.get("sort", "path")))
-        if p == "/api/thumb":
-            r = con.execute("SELECT name, size FROM entries WHERE id=?", (int(q["id"]),)).fetchone()
-            fp = thumb_path(thumb_key(r["name"], r["size"])) if r else None
-            if not fp or not thumb_ok(fp):
+        if p in ("/api/thumb", "/api/thumb_key"):
+            if p == "/api/thumb_key":
+                key = q.get("k", "")
+            else:
+                r = con.execute("SELECT name, size FROM entries WHERE id=?", (int(q["id"]),)).fetchone()
+                key = thumb_key(r["name"], r["size"]) if r else ""
+            fp = thumb_path(key) if key else None
+            data = None
+            if fp and thumb_ok(fp):
+                data = open(fp, "rb").read()
+            elif key and REMOTE and p == "/api/thumb":
+                # kopie op de Mac: miniatuur ophalen bij Home Assistant, en alleen bewaren als dat mag
+                data = remote_thumb(key)
+                if data and THUMB_CACHE:
+                    try:
+                        os.makedirs(os.path.dirname(fp), exist_ok=True)
+                        with open(fp, "wb") as f:
+                            f.write(data)
+                    except OSError:
+                        pass
+            if not data:
                 self.send_response(404)
                 self.end_headers()
                 return
-            data = open(fp, "rb").read()
             ctype = "image/webp" if data[8:12] == b"WEBP" else "image/jpeg" if data[:2] == b"\xff\xd8" else "image/png"
             self.send_response(200)
             self.send_header("Content-Type", ctype)

@@ -86,6 +86,9 @@ final class LocalServer {
         env["CATALOG_SHARE"] = store.folder(for: c.id).path
         env["PORT"] = String(c.localPort)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
+        // miniaturen die hier ontbreken, ophalen bij Home Assistant (en alleen bewaren als dat aan staat)
+        if let b = c.baseURL { env["CATALOG_REMOTE"] = b.absoluteString }
+        env["CATALOG_THUMB_CACHE"] = Prefs.offlineThumbs ? "1" : "0"
         p.environment = env
         let logURL = store.folder(for: c.id).appendingPathComponent("server.log")
         FileManager.default.createFile(atPath: logURL.path, contents: nil)

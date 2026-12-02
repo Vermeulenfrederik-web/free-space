@@ -75,15 +75,32 @@ enum Welcome {
         let list = candidates(input)
         if list.isEmpty { return ["ok": false, "error": "Dat is geen geldig adres."] }
         for base in list {
-            if let r = NetFinder.check(base, timeout: 4) { return r }
+            if var r = NetFinder.check(base, timeout: 4) {
+                r["name"] = displayName(r, CatalogStore.shared.catalogs.filter { !$0.isLocalOnly })
+                return r
+            }
         }
         return ["ok": false, "error": "Geen Free Space gevonden op \(input). Kijk het adres na, en of Home Assistant of de server aan staat."]
     }
 
     /// Op het netwerk zoeken: catalogi die deze Mac al kent, Home Assistant op zijn gewone naam, en het eigen netwerk.
     static func find() -> [[String: Any]] {
-        let known = CatalogStore.shared.catalogs.filter { !$0.isLocalOnly }.compactMap { $0.baseURL?.absoluteString }
-        return NetFinder.search(extra: known)
+        let cats = CatalogStore.shared.catalogs.filter { !$0.isLocalOnly }
+        let known = cats.compactMap { $0.baseURL?.absoluteString }
+        return NetFinder.search(extra: known).map { r in
+            var r = r
+            r["name"] = displayName(r, cats)
+            return r
+        }
+    }
+
+    /// Naam om te tonen: de naam van het team, anders de naam die deze Mac eraan gaf, anders waar het draait.
+    static func displayName(_ r: [String: Any], _ cats: [Catalog]) -> String {
+        if let t = (r["team"] as? [String: Any])?["team_name"] as? String, !t.isEmpty { return t }
+        let url = r["url"] as? String ?? ""
+        if let c = cats.first(where: { $0.baseURL?.absoluteString == url }) { return c.name }
+        let host = URL(string: url)?.host ?? url
+        return host.lowercased().contains("homeassistant") ? "Home Assistant (\(host))" : "Free Space op \(host)"
     }
 
     // MARK: mappen overnemen uit een bestaand project
@@ -157,6 +174,8 @@ enum Welcome {
             }
             if Prefs.macCatalogID == nil { Prefs.macCatalogID = target.id }
         }
+        // schijven die al aangesloten waren tijdens het welkomstscherm: nu inlezen
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { Jobs.shared.indexAlreadyMounted() }
         if target.id == store.selectedID {
             w.pushMounted()          // zelfde catalogus: de pagina bewaart de teaminstellingen meteen
         } else {

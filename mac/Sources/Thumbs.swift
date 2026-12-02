@@ -85,7 +85,10 @@ final class ThumbJobs {
         var up: [URL] = []
         var check: URL? = nil
         if let b = c.baseURL, API.reachable(b) { up.append(b); check = b }
-        if let l = DispatchQueue.main.sync(execute: { LocalServer.shared.url(for: c.id) }) {
+        // de kopie op deze Mac krijgt de miniaturen alleen als ze ook offline bewaard mogen worden
+        // (een catalogus die alleen op deze Mac staat, krijgt ze altijd: daar is ze de enige plaats)
+        if c.isLocalOnly || Prefs.offlineThumbs || check == nil,
+           let l = DispatchQueue.main.sync(execute: { LocalServer.shared.url(for: c.id) }) {
             up.append(l)
             if check == nil { check = l }
         }

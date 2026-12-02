@@ -54,6 +54,29 @@ final class Jobs {
             self?.sendPending()
             self?.dailyCheck()
         }
+        // schijven die al aangesloten waren toen de app opstartte
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in self?.indexAlreadyMounted() }
+    }
+
+    /// Schijven die al aan de Mac hingen voor Free Space opstartte (of voor het welkomstscherm klaar was):
+    /// nieuwe schijven inlezen, en gekende schijven als ze sinds de vorige keer veranderd zijn.
+    func indexAlreadyMounted() {
+        guard Prefs.autoIndex, Prefs.welcomed else { return }
+        for u in Jobs.mountedDisks() {
+            let name = Jobs.volumeName(u)
+            if let p = Prefs.disk(name) {
+                if p.mode != "auto" { continue }
+                // gekend: alleen als er iets veranderde sinds de laatste keer inlezen
+                guard let last = UserDefaults.standard.object(forKey: "indexed." + name) as? Date else {
+                    UserDefaults.standard.set(Date(), forKey: "indexed." + name)     // eerste keer met deze versie: niet alles opnieuw
+                    continue
+                }
+                let changed = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantFuture
+                if changed <= last { continue }
+            }
+            appLog("Schijf \(name): hing al aan de Mac bij het opstarten")
+            volume(u, manual: false)
+        }
     }
 
     // MARK: schijven
@@ -230,6 +253,7 @@ final class Jobs {
             }, cancelled: { self.cancelFlag })
         }
         DispatchQueue.main.async { DiskWatcher.shared.refresh() }
+        if !cancelFlag { UserDefaults.standard.set(Date(), forKey: "indexed." + name) }
         if Prefs.disk(name)?.thumbs == true && !cancelFlag {
             DispatchQueue.main.async { ThumbJobs.shared.start(url, name: name) }
         }
@@ -894,9 +918,18 @@ final class Jobs {
 }
 
 /// Logboek voor het uitzoeken van problemen: ~/Schijfcatalogus-app/app.log (alleen als die map bestaat).
+/// Waar het logboek staat: in de ontwikkelmap als die bestaat, anders in ~/Library/Logs/Free Space.
+let appLogDir: URL = {
+    let fm = FileManager.default
+    let dev = fm.homeDirectoryForCurrentUser.appendingPathComponent("Schijfcatalogus-app")
+    if fm.fileExists(atPath: dev.path) { return dev }
+    let logs = fm.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Free Space")
+    try? fm.createDirectory(at: logs, withIntermediateDirectories: true)
+    return logs
+}()
+
 func appLog(_ s: String) {
-    let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Schijfcatalogus-app")
-    guard FileManager.default.fileExists(atPath: dir.path) else { return }
+    let dir = appLogDir
     let f = DateFormatter()
     f.dateFormat = "yyyy-MM-dd HH:mm:ss"
     let line = "\(f.string(from: Date())) \(s)\n"
