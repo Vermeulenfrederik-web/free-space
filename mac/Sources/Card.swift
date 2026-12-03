@@ -171,30 +171,31 @@ enum CardCheck {
                        status: @escaping (String) -> Void, cancelled: () -> Bool, later: [URL] = []) {
         let limit = min(items.count, 1500)
         var made: [(String, Data)] = []
+        var sent = 0
+        // telkens per 20 meteen in de catalogus zetten, zodat de pagina ze al toont terwijl de rest nog gemaakt wordt
+        func flush() {
+            guard sent < made.count else { return }
+            let part = Array(made[sent..<made.count])
+            sent = made.count
+            for base in writable {
+                let keys = part.map { $0.0 }
+                var have = Set<String>()
+                if let r = try? API.post(base, "api/thumbs_have", ["keys": keys]), let h = r["have"] as? [String] { have.formUnion(h) }
+                let batch = part.filter { !have.contains($0.0) }.map { ["k": $0.0, "d": $0.1.base64EncodedString()] as [String: Any] }
+                if !batch.isEmpty { _ = try? API.post(base, "api/thumb_upload", ["items": batch]) }
+            }
+        }
         for k in 0..<limit {
-            if cancelled() { return }
+            if cancelled() { flush(); return }
             if k % 10 == 0 { status("Beeldjes maken: \(k) van \(limit)") }
             if let d = autoreleasepool(invoking: { thumbnail(root: root, item: items[k]) }) {
                 show(k, d)
                 made.append(("\(items[k].name.lowercased())|\(items[k].size)", d))
+                if made.count - sent >= 20 { flush() }
             }
         }
+        flush()
         status("")
-        for base in writable {
-            var have = Set<String>()
-            var i = 0
-            while i < made.count {
-                let keys = made[i..<min(i + 500, made.count)].map { $0.0 }
-                if let r = try? API.post(base, "api/thumbs_have", ["keys": keys]), let h = r["have"] as? [String] { have.formUnion(h) }
-                i += 500
-            }
-            var batch: [[String: Any]] = []
-            for (key, d) in made where !have.contains(key) {
-                batch.append(["k": key, "d": d.base64EncodedString()])
-                if batch.count == 40 { _ = try? API.post(base, "api/thumb_upload", ["items": batch]); batch = [] }
-            }
-            if !batch.isEmpty { _ = try? API.post(base, "api/thumb_upload", ["items": batch]) }
-        }
         appLog("Kaart: \(made.count) beeldjes gemaakt")
         // daarna rustig naar Home Assistant, in kleine stukjes, zodat de Pi niet overbelast raakt
         for base in later where API.reachable(base) {

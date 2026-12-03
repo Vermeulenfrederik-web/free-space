@@ -401,6 +401,11 @@ final class Jobs {
     }
 
     private func runMac(manual: Bool) {
+        if Prefs.macIndexOff {
+            appLog("Mac bijwerken overgeslagen: deze Mac wordt niet ingelezen (alleen live getoond)")
+            if manual { onMain { self.alert("Deze Mac wordt niet ingelezen", "In het menu bij Deze Mac staat \"Niet inlezen (alleen live tonen)\". Kies daar een catalogus als je ze toch wil laten inlezen.") } }
+            return
+        }
         appLog("Mac bijwerken gestart (\(manual ? "met de hand" : "dagelijks"))")
         defer { appLog("Mac bijwerken gedaan") }
         let store = CatalogStore.shared
@@ -410,6 +415,12 @@ final class Jobs {
         guard let c = cat, let base = c.baseURL else { return }
         let online = API.reachable(base)
         if !online && !manual { return }                  // dagelijkse update: wachten tot we verbonden zijn
+        // Macs alleen inlezen als de catalogus dat toelaat (Teaminstellingen: "Macs inlezen en overal tonen")
+        if !c.isLocalOnly, online, let t = try? API.get(base, "api/team"), (t["share_macs"] as? Bool) != true {
+            appLog("Mac bijwerken overgeslagen: in \(c.name) worden Macs niet ingelezen, de Mac wordt alleen live getoond")
+            if manual { onMain { self.alert("Deze Mac wordt niet ingelezen", "In \(c.name) staat \"Macs inlezen en overal tonen\" uit. Je eigen Mac zie je live in de app. Zet het aan via Teaminstellingen als je alleen werkt en je Mac ook op andere toestellen wil zien.") } }
+            return
+        }
         var name = Prefs.macName
         var folders: [[String: Any]] = [["name": "Desktop", "label": "Bureaublad", "startIn": "desktop"],
                                          ["name": "Documents", "label": "Documenten", "startIn": "documents"]]

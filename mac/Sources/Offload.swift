@@ -3,7 +3,6 @@
 // Vrije software onder de GNU GPL v3.0 of later, zie LICENSE.
 
 import AppKit
-import CryptoKit
 
 /// Bestanden van een kaart (of schijf) kopiëren: naar het klembord, een project of een eigen bestemming.
 /// Er wordt nooit iets gewist of overschreven.
@@ -20,7 +19,7 @@ final class Offload {
     /// Waar hangt een schijf met deze naam? (/Volumes/...)
     static func mount(_ name: String) -> URL? {
         // deze Mac zelf: de mappen staan in je thuismap (Desktop, Documents, ...)
-        if let mac = Prefs.macName, name == mac { return FileManager.default.homeDirectoryForCurrentUser }
+        if name == Prefs.macShownName { return FileManager.default.homeDirectoryForCurrentUser }
         let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeNameKey], options: []) ?? []
         return urls.first { Jobs.volumeName($0) == name } ?? urls.first { $0.lastPathComponent == name }
     }
@@ -36,6 +35,46 @@ final class Offload {
         let urls: [URL] = items.compactMap { it in
             guard let p = it["path"] as? String else { return nil }
             return root.appendingPathComponent(String(p.drop(while: { $0 == "/" })))
+        }
+        if cmd == "paste" {
+            // plakken in Free Space: wat in Finder (of hier) gekopieerd is, gecontroleerd naar deze map
+            let pb = NSPasteboard.general
+            let src = (pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+            guard !src.isEmpty else { return alert("Niets om te plakken", "Kopieer eerst bestanden of mappen, in Finder of in Free Space.") }
+            let dest = root.appendingPathComponent(String((msg["path"] as? String ?? "/").drop(while: { $0 == "/" })), isDirectory: true)
+            let dp = dest.standardizedFileURL.path
+            let ok = src.filter { u in
+                let sp = u.standardizedFileURL.path
+                return !(dp == sp || dp.hasPrefix(sp + "/")) && u.deletingLastPathComponent().standardizedFileURL.path != dp
+            }
+            guard !ok.isEmpty else { return alert("Niet geplakt", "De bestanden staan al in deze map, of je plakt een map in zichzelf.") }
+            run(ok, title: msg["name"] as? String ?? dest.lastPathComponent, rescan: Offload.volumeRoot(dest), mhlRoot: dest, keepAll: true,
+                destFor: Offload.keepStructure(ok, into: dest))
+            return
+        }
+        if cmd == "mhl" {
+            // MHL-rapport op vraag: uit de controlegetallen in de catalogus, in de gekozen map
+            let path = msg["path"] as? String ?? "/"
+            let folder = root.appendingPathComponent(String(path.drop(while: { $0 == "/" })), isDirectory: true)
+            DispatchQueue.global().async {
+                guard let base = HashStore.base(),
+                      var c = URLComponents(url: base.appendingPathComponent("api/mhl"), resolvingAgainstBaseURL: false) else { return }
+                c.queryItems = [URLQueryItem(name: "disk", value: diskName), URLQueryItem(name: "path", value: path)]
+                guard let u = c.url, let data = try? Data(contentsOf: u), data.starts(with: Array("<?xml".utf8)) else {
+                    return self.alert("Geen MHL-rapport", "Voor deze map zijn nog geen controlegetallen bewaard. Die komen er bij elke kopie met Free Space.")
+                }
+                let f = DateFormatter()
+                f.dateFormat = "yyMMdd_HHmmss"
+                let out = folder.appendingPathComponent("FreeSpace_\(f.string(from: Date())).mhl")
+                do {
+                    try data.write(to: out)
+                    appLog("MHL-rapport op vraag: \(out.path)")
+                    DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting([out]) }
+                } catch {
+                    self.alert("MHL-rapport niet bewaard", error.localizedDescription)
+                }
+            }
+            return
         }
         if cmd == "reveal" {
             NSWorkspace.shared.activateFileViewerSelecting(urls)
@@ -61,7 +100,8 @@ final class Offload {
                 media = proj.appendingPathComponent(m)
                 break
             }
-            run(urls, title: target["name"] as? String ?? proj.lastPathComponent, rescan: Offload.volumeRoot(vol), mhlRoot: media) { _ in media }
+            run(urls, title: target["name"] as? String ?? proj.lastPathComponent, rescan: Offload.volumeRoot(vol), mhlRoot: media,
+                backup: target["backup"] as? String) { _ in media }
         case "new":
             guard let folder = target["folder"] as? String else { return }
             var vol: URL
@@ -105,7 +145,7 @@ final class Offload {
             }
             let media = tpl.media.isEmpty ? proj : proj.appendingPathComponent(tpl.media)
             try? FileManager.default.createDirectory(at: media, withIntermediateDirectories: true)
-            run(urls, title: folder, rescan: rescan, mhlRoot: media) { _ in media }
+            run(urls, title: folder, rescan: rescan, mhlRoot: media, backup: target["backup"] as? String) { _ in media }
         case "dest":
             guard let id = target["id"] as? String, let d = Prefs.dests.first(where: { $0.id == id }) else { return }
             let base = URL(fileURLWithPath: d.path, isDirectory: true)
@@ -114,6 +154,58 @@ final class Offload {
             run(urls, title: d.name, rescan: Offload.volumeRoot(base), mhlRoot: base) { file in
                 let day = Offload.yymmdd(file.mtime)
                 return base.appendingPathComponent(name.isEmpty ? day : "\(day)_\(name)", isDirectory: true)
+            }
+        case "folder":
+            // slepen in Free Space: naar een map, kopiëren (gecontroleerd) of met Cmd verplaatsen
+            guard let dn = target["disk"] as? String, let dstVol = Offload.mount(dn) else {
+                return alert("\(target["disk"] as? String ?? "De schijf") is niet aangesloten", "Sluit de schijf aan en sleep opnieuw.")
+            }
+            let move = target["move"] as? Bool ?? false
+            let dest = dstVol.appendingPathComponent(String((target["path"] as? String ?? "/").drop(while: { $0 == "/" })), isDirectory: true)
+            let dp = dest.standardizedFileURL.path
+            let picked = urls.filter { u in
+                let sp = u.standardizedFileURL.path
+                return !(dp == sp || dp.hasPrefix(sp + "/")) && u.deletingLastPathComponent().standardizedFileURL.path != dp
+            }
+            guard !picked.isEmpty else { return alert("Niets te doen", "Dat staat al in deze map, of je sleept een map in zichzelf.") }
+            let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+            let srcRoot = Offload.volumeRoot(root) ?? home, dstRoot = Offload.volumeRoot(dest) ?? home
+            if move && srcRoot.standardizedFileURL.path == dstRoot.standardizedFileURL.path {
+                // zelfde schijf: gewoon verplaatsen, zoals in Finder (meteen, niets wordt gekopieerd)
+                let fm = FileManager.default
+                var moved = 0, clash: [String] = []
+                try? fm.createDirectory(at: dest, withIntermediateDirectories: true)
+                for u in picked {
+                    let to = dest.appendingPathComponent(u.lastPathComponent)
+                    if fm.fileExists(atPath: to.path) { clash.append(u.lastPathComponent); continue }
+                    do { try fm.moveItem(at: u, to: to); moved += 1 } catch { clash.append(u.lastPathComponent) }
+                }
+                appLog("Verplaatst naar \(dest.path): \(moved), niet gelukt: \(clash.count)")
+                if dstRoot.path == home.path { Jobs.shared.indexMac(manual: true) } else { Jobs.shared.volume(dstRoot, manual: true) }
+                if !clash.isEmpty {
+                    alert("Niet alles verplaatst", "Er staat al iets met dezelfde naam, er wordt nooit iets overschreven: \(clash.prefix(5).joined(separator: ", "))\(clash.count > 5 ? " …" : "")")
+                } else {
+                    notify("Verplaatst", "\(moved) naar \(target["name"] as? String ?? dest.lastPathComponent)")
+                }
+                return
+            }
+            run(picked, title: target["name"] as? String ?? dest.lastPathComponent, rescan: Offload.volumeRoot(dest), mhlRoot: dest, keepAll: true,
+                moveAfter: move, destFor: Offload.keepStructure(picked, into: dest))
+        case "tree":
+            // map vergelijken: ontbrekende bestanden naar dezelfde plek in de andere map
+            guard let dn = target["disk"] as? String, let dstVol = Offload.mount(dn) else {
+                return alert("\(target["disk"] as? String ?? "De andere schijf") is niet aangesloten", "Sluit de schijf aan waar de bestanden naartoe moeten.")
+            }
+            let strip = { (p: String) in String(p.drop(while: { $0 == "/" })) }
+            let srcBase = root.appendingPathComponent(strip(target["src_root"] as? String ?? ""), isDirectory: true)
+            let dstBase = dstVol.appendingPathComponent(strip(target["dst_root"] as? String ?? ""), isDirectory: true)
+            let sp = srcBase.standardizedFileURL.path
+            run(urls, title: target["name"] as? String ?? dstBase.lastPathComponent, rescan: Offload.volumeRoot(dstBase),
+                mhlRoot: dstBase, keepAll: true) { file in
+                guard let u = file.url else { return dstBase }
+                let up = u.deletingLastPathComponent().standardizedFileURL.path
+                if up.hasPrefix(sp + "/") { return dstBase.appendingPathComponent(String(up.dropFirst(sp.count + 1)), isDirectory: true) }
+                return dstBase
             }
         default:
             break
@@ -138,12 +230,13 @@ final class Offload {
     }
 
     /// De selectie uitpakken tot losse bestanden (mappen worden doorlopen, pakketten zoals .RDC blijven heel).
-    static func expand(_ urls: [URL]) -> [Source] {
+    static func expand(_ urls: [URL], keepAll: Bool = false) -> [Source] {
         var out: [Source] = []
         let fm = FileManager.default
         func add(_ u: URL) {
             let name = u.lastPathComponent
-            if Indexer.skip.contains(name) || name.hasPrefix("._") || junkNames.contains(name.uppercased()) { return }
+            if Indexer.skip.contains(name) || name.hasPrefix("._") { return }
+            if !keepAll && junkNames.contains(name.uppercased()) { return }
             var isDir: ObjCBool = false
             guard fm.fileExists(atPath: u.path, isDirectory: &isDir) else { return }
             let mtime = (try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
@@ -152,11 +245,11 @@ final class Offload {
                     out.append(Source(url: u, isDir: true, size: Indexer.bundleSize(u), mtime: mtime))
                     return
                 }
-                if CardCheck.systemDirs.contains(name.uppercased()) { return }
+                if !keepAll && CardCheck.systemDirs.contains(name.uppercased()) { return }
                 let kids = (try? fm.contentsOfDirectory(at: u, includingPropertiesForKeys: nil)) ?? []
                 for k in kids.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) { add(k) }
             } else {
-                if junkExt.contains(Indexer.ext(name)) { return }
+                if !keepAll && junkExt.contains(Indexer.ext(name)) { return }
                 let size = Int64((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
                 out.append(Source(url: u, isDir: false, size: size, mtime: mtime))
             }
@@ -171,26 +264,53 @@ final class Offload {
         return f.string(from: Date(timeIntervalSince1970: t))
     }
 
-    struct Hashed { let rel: String; let size: Int64; let mtime: Date; let md5: String }
+    struct Hashed { let rel: String; let size: Int64; let mtime: Date; let hash: String }
 
-    private func run(_ urls: [URL], title: String, rescan: URL?, mhlRoot: URL, destFor: @escaping (FileInfo) -> URL) {
+    private func run(_ urls: [URL], title: String, rescan: URL?, mhlRoot: URL, keepAll: Bool = false, backup: String? = nil,
+                     moveAfter: Bool = false, destFor: @escaping (FileInfo) -> URL) {
         cancelFlag = false
         let win: CopyProgressWindow = Thread.isMainThread ? CopyProgressWindow.open(title: title)
             : DispatchQueue.main.sync { CopyProgressWindow.open(title: title) }
         queue.async {
-            let srcs = Offload.expand(urls)
+            let srcs = Offload.expand(urls, keepAll: keepAll)
             if srcs.isEmpty {
                 DispatchQueue.main.async { win.close() }
                 return self.alert("Niets te kopiëren", "In de selectie staan geen bestanden (systeembestandjes van de camera worden overgeslagen).")
             }
             let total = srcs.reduce(Int64(0)) { $0 + $1.size }
-            let firstDest = destFor(FileInfo(mtime: srcs[0].mtimeSec))
+            let firstDest = destFor(FileInfo(mtime: srcs[0].mtimeSec, url: srcs[0].url))
             try? FileManager.default.createDirectory(at: firstDest, withIntermediateDirectories: true)
             if let free = Jobs.freeSpace(firstDest), free > 0, free < total {
                 DispatchQueue.main.async { win.close() }
                 return self.alert("Te weinig plaats", "Er is \(Jobs.bytes(free)) vrij, maar je selectie is \(Jobs.bytes(total)).")
             }
-            appLog("Kopiëren naar \(title): \(srcs.count) items, \(Jobs.bytes(total))")
+            // tweede schijf (backup): dezelfde mappen als op de eerste, daarna gevuld vanaf de eerste kopie
+            let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+            let mainRoot = Offload.volumeRoot(firstDest) ?? home
+            var backupRoot: URL? = nil
+            if let bn = backup, !bn.isEmpty {
+                if let bv = Offload.mount(bn) {
+                    let br = Offload.volumeRoot(bv) ?? home
+                    if br.standardizedFileURL.path == mainRoot.standardizedFileURL.path {
+                        self.notify("Geen backup gemaakt", "\(bn) is dezelfde schijf als waar het project staat.")
+                    } else if let free = Jobs.freeSpace(br), free > 0, free < total {
+                        DispatchQueue.main.async { win.close() }
+                        return self.alert("Te weinig plaats op \(bn)", "Er is \(Jobs.bytes(free)) vrij, maar je selectie is \(Jobs.bytes(total)).")
+                    } else {
+                        backupRoot = br
+                    }
+                } else {
+                    DispatchQueue.main.async { win.close() }
+                    return self.alert("\(bn) is niet aangesloten", "Sluit de backup-schijf aan, of kies geen backup.")
+                }
+            }
+            let mirror: (URL) -> URL? = { u in
+                guard let br = backupRoot else { return nil }
+                let mp = mainRoot.standardizedFileURL.path, up = u.standardizedFileURL.path
+                guard up.hasPrefix(mp) else { return nil }
+                return br.appendingPathComponent(String(up.dropFirst(mp.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/")))
+            }
+            appLog("Kopiëren naar \(title): \(srcs.count) items, \(Jobs.bytes(total))\(backupRoot != nil ? ", met backup op \(backup ?? "")" : "")")
             let fm = FileManager.default
             let stamp: String = {
                 let f = DateFormatter()
@@ -199,40 +319,66 @@ final class Offload {
             }()
             var copied = 0, skipped = 0, conflicts = 0, failed: [String] = []
             var hashes: [Hashed] = []
+            var mainRecs: [[String: Any]] = [], bkRecs: [[String: Any]] = []    // controlegetallen voor de catalogus
             var okSources: [URL] = []          // bronbestanden die nu veilig op de bestemming staan
-            var done: Int64 = 0            // bytes gekopieerd + gecontroleerd (telt dus dubbel)
-            let work = max(total * 2, 1)
+            var done: Int64 = 0            // bytes gekopieerd + gecontroleerd (telt dus dubbel, met backup vier keer)
+            let factor: Int64 = backupRoot == nil ? 2 : 4
+            let work = max(total * factor, 1)
+            var mainFiles: [(to: URL, hash: String?, size: Int64)] = []   // wat op de eerste schijf staat, voor de backup
             let t0 = Date()
             var dirsUsed = Set<String>()
             var lastUI = Date.distantPast
+            var lastDone: Int64 = 0
+            var lastT = Date()
+            var speed = 0.0                    // afgevlakt: geen cijfers die alle kanten op springen
+            // van waar naar waar
+            let srcName = urls.first.flatMap { Offload.volumeRoot($0) }.map { Jobs.volumeName($0) } ?? ""
+            let dstName = Offload.volumeRoot(firstDest).map { Jobs.volumeName($0) } ?? (Prefs.macName ?? "deze Mac")
+            let bkName = backupRoot.map { $0.path == home.path ? (Prefs.macName ?? "deze Mac") : Jobs.volumeName($0) }
+            DispatchQueue.main.async { win.setRoute("\(srcName.isEmpty ? "" : srcName + "  →  ")\(dstName) / \(title)\(bkName.map { "  +  backup op " + $0 } ?? "")") }
             let report: (String, String, Int64, Int64) -> Void = { phase, file, fileDone, fileSize in
-                if Date().timeIntervalSince(lastUI) < 0.2 { return }
-                lastUI = Date()
-                let el = Date().timeIntervalSince(t0)
-                let speed = el > 1 ? Double(done) / el : 0
-                let left = speed > 0 ? Double(work - done) / speed : 0
-                DispatchQueue.main.async {
-                    win.update(phase: phase, file: file, total: Double(done) / Double(work),
-                               fileFrac: fileSize > 0 ? Double(fileDone) / Double(fileSize) : 1,
-                               detail: "\(copied + skipped) van \(srcs.count) · \(Jobs.bytes(done / 2)) van \(Jobs.bytes(total))"
-                                   + (speed > 0 ? " · \(Jobs.bytes(Int64(speed / 2)))/s · nog \(Offload.duration(left))" : ""))
+                let now = Date()
+                if now.timeIntervalSince(lastUI) < 0.25 { return }
+                lastUI = now
+                let dt = now.timeIntervalSince(lastT)
+                if dt >= 0.5 {
+                    let inst = Double(done - lastDone) / dt
+                    speed = speed == 0 ? inst : speed * 0.85 + inst * 0.15
+                    lastDone = done
+                    lastT = now
                 }
-                self.setStatus("Kopiëren naar \(title): \(Int(Double(done) / Double(work) * 100))%")
+                let el = now.timeIntervalSince(t0)
+                let avg = el > 3 ? Double(done) / el : 0
+                var st = CopyStats()
+                st.phase = phase
+                st.file = file
+                let f = fileSize > 0 ? Double(fileDone) / Double(fileSize) : 1
+                st.fileFrac = phase == "Kopiëren" ? f * 0.5 : 0.5 + f * 0.5
+                st.total = Double(done) / Double(work)
+                st.bytesDone = done / factor
+                st.bytesTotal = total
+                st.filesDone = copied + skipped
+                st.filesTotal = srcs.count
+                st.speed = speed
+                st.left = avg > 0 ? Double(work - done) / avg : nil
+                let snap = st
+                DispatchQueue.main.async { win.update(snap) }
+                self.setStatus("Kopiëren naar \(title): \(Int(st.total * 100))%")
             }
             for s in srcs {
                 if self.cancelFlag || win.stopped { break }
-                var dir = destFor(FileInfo(mtime: s.mtimeSec))
+                var dir = destFor(FileInfo(mtime: s.mtimeSec, url: s.url))
                 do {
                     try fm.createDirectory(at: dir, withIntermediateDirectories: true)
                     var dst = dir.appendingPathComponent(s.url.lastPathComponent)
                     if fm.fileExists(atPath: dst.path) {
-                        if Offload.same(dst, s) { skipped += 1; done += s.size * 2; okSources.append(s.url); continue }
+                        if Offload.same(dst, s) { skipped += 1; done += s.size * 2; okSources.append(s.url); mainFiles += Offload.files(dst).map { (to: $0.0, hash: String?.none, size: $0.1) }; continue }
                         // zelfde naam, ander bestand: in een submapje met datum en uur, nooit overschrijven
                         dir = dir.appendingPathComponent(stamp, isDirectory: true)
                         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
                         dst = dir.appendingPathComponent(s.url.lastPathComponent)
                         if fm.fileExists(atPath: dst.path) {
-                            if Offload.same(dst, s) { skipped += 1; done += s.size * 2; okSources.append(s.url); continue }
+                            if Offload.same(dst, s) { skipped += 1; done += s.size * 2; okSources.append(s.url); mainFiles += Offload.files(dst).map { (to: $0.0, hash: String?.none, size: $0.1) }; continue }
                             failed.append(s.url.lastPathComponent)
                             continue
                         }
@@ -259,14 +405,20 @@ final class Offload {
                     for (from, to) in parts {
                         if self.cancelFlag || win.stopped { throw CancelledError() }
                         let size = Int64((try? from.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-                        let md5 = try Offload.copyVerified(from, to, onBytes: { n, phase, fileDone in
+                        let hash = try Offload.copyVerified(from, to, onBytes: { n, phase, fileDone in
                             done += Int64(n)
                             report(phase, from.lastPathComponent, fileDone, size)
                         }, cancelled: { self.cancelFlag || win.stopped })
                         let rel = String(to.path.dropFirst(mhlRoot.path.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
                         let m = (try? from.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
-                        hashes.append(Hashed(rel: rel, size: size, mtime: m, md5: md5))
+                        hashes.append(Hashed(rel: rel, size: size, mtime: m, hash: hash))
+                        if let p = Offload.relPath(to, mainRoot) {
+                            mainRecs.append(["path": p, "size": size, "mtime": m.timeIntervalSince1970, "hash": hash])
+                        }
+                        let shown = from.lastPathComponent
+                        DispatchQueue.main.async { win.verified(shown, hash: hash) }
                         okSources.append(from)
+                        mainFiles.append((to: to, hash: hash, size: size))
                     }
                     copied += 1
                 } catch is CancelledError {
@@ -276,18 +428,98 @@ final class Offload {
                     appLog("Kopiëren mislukt: \(s.url.path): \(error)")
                 }
             }
-            if !hashes.isEmpty { Offload.writeMHL(hashes, root: mhlRoot, title: title) }
+            // de controlegetallen gaan naar de catalogus; een .mhl-bestand alleen als dat aangezet is
+            if !hashes.isEmpty && Prefs.mhlAlways { Offload.writeMHL(hashes, root: mhlRoot, title: title) }
+            // backup: van de eerste kopie (sneller dan de kaart, en de kaart is al vrij), met hetzelfde controlegetal
+            var bkCopied = 0, bkSkipped = 0, bkFailed: [String] = []
+            if backupRoot != nil && !(self.cancelFlag || win.stopped) {
+                DispatchQueue.main.async { win.backupPhase() }
+                for f in mainFiles {
+                    if self.cancelFlag || win.stopped { break }
+                    guard let b = mirror(f.to) else { done += f.size * 2; continue }
+                    do {
+                        try fm.createDirectory(at: b.deletingLastPathComponent(), withIntermediateDirectories: true)
+                        if fm.fileExists(atPath: b.path) {
+                            let bs = Int64((try? b.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1)
+                            if bs == f.size { bkSkipped += 1; done += f.size * 2; continue }
+                            bkFailed.append(f.to.lastPathComponent + " (staat er al, ander bestand)")
+                            done += f.size * 2
+                            continue
+                        }
+                        let h = try Offload.copyVerified(f.to, b, onBytes: { n, phase, fileDone in
+                            done += Int64(n)
+                            report(phase, "Backup: " + f.to.lastPathComponent, fileDone, f.size)
+                        }, cancelled: { self.cancelFlag || win.stopped })
+                        if let want = f.hash, want != h {
+                            try? fm.removeItem(at: b)
+                            bkFailed.append(f.to.lastPathComponent)
+                            appLog("Backup: controlegetal klopt niet voor \(f.to.path)")
+                            continue
+                        }
+                        bkCopied += 1
+                        if let br = backupRoot, let p = Offload.relPath(b, br) {
+                            bkRecs.append(["path": p, "size": f.size, "mtime": Date().timeIntervalSince1970, "hash": h])
+                        }
+                    } catch is CancelledError {
+                        break
+                    } catch {
+                        bkFailed.append(f.to.lastPathComponent)
+                        appLog("Backup mislukt: \(f.to.path): \(error)")
+                    }
+                }
+                if !hashes.isEmpty && Prefs.mhlAlways, let bm = mirror(mhlRoot) { Offload.writeMHL(hashes, root: bm, title: title) }
+                appLog("Backup naar \(bkName ?? ""): \(bkCopied) gekopieerd, \(bkSkipped) al aanwezig, \(bkFailed.count) mislukt")
+            }
             self.setStatus("")
             let stopped = self.cancelFlag || win.stopped
             appLog("Kopiëren naar \(title) klaar: \(copied) gekopieerd, \(skipped) al aanwezig, \(conflicts) dubbele naam, \(failed.count) mislukt\(stopped ? " (gestopt)" : "")")
-            var text = "\(copied) gekopieerd en gecontroleerd (controlegetal)"
+            var text = "\(copied) gekopieerd en gecontroleerd (xxHash64)"
             if skipped > 0 { text += ", \(skipped) stonden er al" }
             if conflicts > 0 { text += ", \(conflicts) met dezelfde naam maar een ander bestand (in submap \(stamp))" }
             if !failed.isEmpty { text += ". MISLUKT: \(failed.prefix(10).joined(separator: ", "))\(failed.count > 10 ? " …" : "")" }
+            if let bn = bkName {
+                text += ". Backup op \(bn): \(bkCopied) gekopieerd en gecontroleerd"
+                if bkSkipped > 0 { text += ", \(bkSkipped) stonden er al" }
+                if !bkFailed.isEmpty { text += ", MISLUKT: \(bkFailed.prefix(5).joined(separator: ", "))\(bkFailed.count > 5 ? " …" : "")" }
+            }
+            let mainName = mainRoot.standardizedFileURL.path == home.standardizedFileURL.path ? (Prefs.macName ?? "") : Jobs.volumeName(mainRoot)
+            HashStore.save(disk: mainName, mainRecs)
+            if let bn = bkName { HashStore.save(disk: bn, bkRecs) }
+            if moveAfter && !stopped {
+                // verplaatsen naar een andere schijf: pas nu alles gekopieerd en gecontroleerd is, gaan de originelen
+                // naar de prullenbak (ze zijn dus nog terug te halen). Lukte niet alles, dan alleen wat gelukt is.
+                let fm = FileManager.default
+                let gone = failed.isEmpty ? urls : okSources
+                var trashed = 0
+                for u in gone { if (try? fm.trashItem(at: u, resultingItemURL: nil)) != nil { trashed += 1 } }
+                appLog("Verplaatsen: \(trashed) originelen naar de prullenbak")
+                text += ". Originelen naar de prullenbak: \(trashed)"
+                if let first = urls.first {
+                    let home = fm.homeDirectoryForCurrentUser.standardizedFileURL
+                    if let r = Offload.volumeRoot(first) { Jobs.shared.volume(r, manual: true) } else if first.path.hasPrefix(home.path) { Jobs.shared.indexMac(manual: true) }
+                }
+            }
             if stopped { text = "Gestopt. " + text }
             self.notify("Kopiëren naar \(title) klaar", text)
+            let okAll = failed.isEmpty && bkFailed.isEmpty && !stopped
+            if win.notifyWanted {      // vinkje in het kopieervenster, standaard uit
+                HANotify.send(okAll ? (bkName != nil ? "Kopie en backup geslaagd" : "Kopiëren geslaagd") : "Kopiëren: niet alles gelukt",
+                              "\(title): " + text)
+            }
             DispatchQueue.main.async {
-                win.finish(ok: failed.isEmpty && !stopped, text: text, folder: dirsUsed.sorted().first)
+                win.finish(ok: failed.isEmpty && bkFailed.isEmpty && !stopped, text: text, folder: dirsUsed.sorted().first)
+                // wat erbij kwam meteen in de open kolommen tonen (het opnieuw inlezen duurt even)
+                let destRoot = Offload.volumeRoot(firstDest) ?? FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+                let destName = Offload.volumeRoot(firstDest).map { Jobs.volumeName($0) } ?? (Prefs.macName ?? "")
+                let added: [[String: Any]] = mainFiles.filter { $0.hash != nil }.prefix(5000).compactMap { f -> [String: Any]? in
+                    let rp = destRoot.standardizedFileURL.path, fp = f.to.standardizedFileURL.path
+                    guard fp.hasPrefix(rp) else { return nil }
+                    return ["path": "/" + String(fp.dropFirst(rp.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/")),
+                            "size": f.size, "mtime": Date().timeIntervalSince1970]
+                }
+                if !added.isEmpty, let d = try? JSONSerialization.data(withJSONObject: [destName, added]), let js = String(data: d, encoding: .utf8) {
+                    (NSApp.delegate as? AppDelegate)?.main.runJS("if(window.addCopied) addCopied.apply(null, \(js));")
+                }
                 // meteen tonen dat deze bestanden nu ook ergens anders staan (de echte gegevens volgen na het inlezen)
                 if let first = okSources.first, let root = Offload.volumeRoot(first) {
                     let rels = okSources.map { "/" + String($0.path.dropFirst(root.path.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/")) }
@@ -296,13 +528,18 @@ final class Offload {
                     }
                 }
                 if let v = rescan { Jobs.shared.volume(v, manual: true) } else { Jobs.shared.indexMac(manual: true) }
+                if let br = backupRoot, bkCopied > 0 {
+                    if br.path == home.path { Jobs.shared.indexMac(manual: true) } else { Jobs.shared.volume(br, manual: true) }
+                }
             }
         }
     }
 
-    /// Kopiëren met controlegetal (MD5): tijdens het schrijven berekend, daarna de kopie opnieuw van de schijf
-    /// gelezen (zonder cache) en vergeleken. Pas als alles klopt, krijgt het bestand zijn echte naam.
-    static func copyVerified(_ from: URL, _ to: URL, onBytes: (Int, String, Int64) -> Void, cancelled: () -> Bool) throws -> String {
+    /// Kopiëren met controlegetal (xxHash64). Lezen en schrijven lopen tegelijk (de ene thread leest het volgende
+    /// stuk terwijl de andere schrijft), het controlegetal van het origineel wordt onderweg berekend.
+    /// Daarna wordt de kopie opnieuw van de schijf gelezen (zonder cache) en vergeleken.
+    /// Pas als alles klopt, krijgt het bestand zijn echte naam.
+    static func copyVerified(_ from: URL, _ to: URL, onBytes: (Int, String, Int64) -> Void, cancelled: @escaping () -> Bool) throws -> String {
         let tmp = to.deletingLastPathComponent().appendingPathComponent("." + to.lastPathComponent + ".kopie")
         let fm = FileManager.default
         try? fm.removeItem(at: tmp)
@@ -311,44 +548,65 @@ final class Offload {
         let output = try FileHandle(forWritingTo: tmp)
         _ = fcntl(input.fileDescriptor, F_NOCACHE, 1)
         _ = fcntl(output.fileDescriptor, F_NOCACHE, 1)
-        var h1 = Insecure.MD5()
+        let chunk = 16 << 20
+        let pipe = ChunkPipe(slots: 4)
+        let src = HashBox()
+        let readerDone = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .userInitiated).async {
+            while !pipe.stopped {
+                do {
+                    let data = try autoreleasepool { () throws -> Data in try input.read(upToCount: chunk) ?? Data() }
+                    if data.isEmpty { break }
+                    src.hash.update(data)
+                    pipe.put(data)
+                } catch {
+                    src.error = error
+                    break
+                }
+            }
+            pipe.put(nil)
+            readerDone.signal()
+        }
         var fileDone: Int64 = 0
-        do {
-            while true {
-                if cancelled() { throw CancelledError() }
-                let data = try autoreleasepool { () throws -> Data in try input.read(upToCount: 8 << 20) ?? Data() }
-                if data.isEmpty { break }
-                h1.update(data: data)
+        var writeError: Error? = nil
+        var wasCancelled = false
+        while let data = pipe.take() {
+            if writeError != nil || wasCancelled { continue }          // de lezer afmaken, dan stoppen
+            if cancelled() { wasCancelled = true; pipe.stop(); continue }
+            do {
                 try output.write(contentsOf: data)
                 fileDone += Int64(data.count)
                 onBytes(data.count, "Kopiëren", fileDone)
+            } catch {
+                writeError = error
+                pipe.stop()
             }
-            try output.synchronize()
-            try output.close()
-            try input.close()
-        } catch {
-            try? output.close()
-            try? input.close()
-            try? fm.removeItem(at: tmp)
-            throw error
         }
+        readerDone.wait()
+        if writeError == nil && !wasCancelled && src.error == nil {
+            do { try output.synchronize() } catch { writeError = error }
+        }
+        try? output.close()
+        try? input.close()
+        if wasCancelled { try? fm.removeItem(at: tmp); throw CancelledError() }
+        if let e = src.error ?? writeError { try? fm.removeItem(at: tmp); throw e }
         // controle: de kopie opnieuw lezen, rechtstreeks van de schijf
         let check = try FileHandle(forReadingFrom: tmp)
         _ = fcntl(check.fileDescriptor, F_NOCACHE, 1)
-        var h2 = Insecure.MD5()
+        var h2 = XXH64()
         var vDone: Int64 = 0
         while true {
             if cancelled() { try? check.close(); try? fm.removeItem(at: tmp); throw CancelledError() }
-            let data = try autoreleasepool { () throws -> Data in try check.read(upToCount: 8 << 20) ?? Data() }
+            let data = try autoreleasepool { () throws -> Data in try check.read(upToCount: chunk) ?? Data() }
             if data.isEmpty { break }
-            h2.update(data: data)
+            h2.update(data)
             vDone += Int64(data.count)
             onBytes(data.count, "Controleren", vDone)
         }
         try? check.close()
-        let a = h1.finalize().map { String(format: "%02x", $0) }.joined()
-        let b = h2.finalize().map { String(format: "%02x", $0) }.joined()
-        guard a == b else {
+        let a = src.hash.hex()
+        let b = h2.hex()
+        guard a == b, vDone == fileDone else {
             try? fm.removeItem(at: tmp)
             throw APIError(message: "Controle mislukt voor \(from.lastPathComponent): de kopie is niet gelijk aan het origineel")
         }
@@ -370,7 +628,7 @@ final class Offload {
         for h in items {
             x += "  <hash>\n    <file>\(esc(h.rel))</file>\n    <size>\(h.size)</size>\n"
             x += "    <lastmodificationdate>\(iso.string(from: h.mtime))</lastmodificationdate>\n"
-            x += "    <md5>\(h.md5)</md5>\n    <hashdate>\(iso.string(from: Date()))</hashdate>\n  </hash>\n"
+            x += "    <xxhash64be>\(h.hash)</xxhash64be>\n    <hashdate>\(iso.string(from: Date()))</hashdate>\n  </hash>\n"
         }
         x += "</hashlist>\n"
         let f = DateFormatter()
@@ -386,9 +644,48 @@ final class Offload {
         return "\(Int(s / 3600)) u \(Int(s.truncatingRemainder(dividingBy: 3600) / 60)) min"
     }
 
-    struct FileInfo { let mtime: Double }
+    struct FileInfo { let mtime: Double; var url: URL? = nil }
 
     /// Zelfde bestand: zelfde grootte en (bijna) dezelfde datum.
+    /// Pad binnen de schijf (of binnen je thuismap voor de Mac), zoals de catalogus het kent: "/map/bestand".
+    static func relPath(_ u: URL, _ root: URL) -> String? {
+        let rp = root.standardizedFileURL.path, up = u.standardizedFileURL.path
+        guard up.hasPrefix(rp) else { return nil }
+        return "/" + String(up.dropFirst(rp.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+
+    /// Mappen behouden hun structuur: de bovenste gekozen map komt in de doelmap, met alles erin.
+    static func keepStructure(_ picked: [URL], into dest: URL) -> (FileInfo) -> URL {
+        let dirs = picked.filter { $0.hasDirectoryPath || (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+        return { file in
+            guard let u = file.url else { return dest }
+            let up = u.deletingLastPathComponent().standardizedFileURL.path
+            for d in dirs {
+                let sp = d.standardizedFileURL.path
+                if up == sp || up.hasPrefix(sp + "/") {
+                    return dest.appendingPathComponent(d.lastPathComponent + String(up.dropFirst(sp.count)), isDirectory: true)
+                }
+            }
+            return dest
+        }
+    }
+
+    /// Alle bestanden onder dit pad (één bestand, of alles in een map zoals een RED-clip), met grootte.
+    static func files(_ u: URL) -> [(URL, Int64)] {
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: u.path, isDirectory: &isDir) else { return [] }
+        if !isDir.boolValue { return [(u, Int64((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0))] }
+        var out: [(URL, Int64)] = []
+        if let en = fm.enumerator(at: u, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey]) {
+            for case let f as URL in en where !f.lastPathComponent.hasPrefix("._") {
+                let v = try? f.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey])
+                if v?.isDirectory != true { out.append((f, Int64(v?.fileSize ?? 0))) }
+            }
+        }
+        return out
+    }
+
     static func same(_ dst: URL, _ s: Source) -> Bool {
         let size: Int64 = s.isDir ? Indexer.bundleSize(dst) : Int64((try? dst.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? -1)
         let m = (try? dst.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)?.timeIntervalSince1970 ?? 0
@@ -415,5 +712,59 @@ final class Offload {
 
     private func notify(_ title: String, _ body: String) {
         Jobs.shared.notifyPublic(title, body)
+    }
+}
+
+/// Stukken van een bestand van de lees-thread naar de schrijf-thread, met een vast aantal plaatsen
+/// (zo blijft het geheugengebruik beperkt). nil = einde.
+final class ChunkPipe {
+    private var items: [Data?] = []
+    private let lock = NSLock()
+    private let filled = DispatchSemaphore(value: 0)
+    private let free: DispatchSemaphore
+    private var _stopped = false
+    init(slots: Int) { free = DispatchSemaphore(value: slots) }
+    var stopped: Bool { lock.lock(); defer { lock.unlock() }; return _stopped }
+    func stop() { lock.lock(); _stopped = true; lock.unlock() }
+    func put(_ d: Data?) {
+        free.wait()
+        lock.lock(); items.append(d); lock.unlock()
+        filled.signal()
+    }
+    func take() -> Data? {
+        filled.wait()
+        lock.lock(); let d = items.removeFirst(); lock.unlock()
+        free.signal()
+        return d
+    }
+}
+
+/// Controlegetal en fout van de lees-thread (pas gelezen als die klaar is).
+final class HashBox {
+    var hash = XXH64()
+    var error: Error?
+}
+
+/// Controlegetallen naar de catalogus (in plaats van .mhl-bestanden tussen de beelden).
+enum HashStore {
+    /// De catalogus die nu open is (Home Assistant, of de werkkopie op deze Mac die het later doorgeeft).
+    static func base() -> URL? {
+        let get = { (NSApp.delegate as? AppDelegate)?.main.activeURL }
+        return Thread.isMainThread ? get() : DispatchQueue.main.sync(execute: get)
+    }
+
+    static func save(disk: String, _ items: [[String: Any]]) {
+        guard !disk.isEmpty, !items.isEmpty, let b = base() else { return }
+        let user = Prefs.userName ?? ""
+        DispatchQueue.global(qos: .utility).async {
+            var i = 0
+            while i < items.count {
+                let part = Array(items[i..<min(i + 2000, items.count)])
+                do { _ = try API.post(b, "api/hashes", ["disk": disk, "items": part, "algo": "xxhash64be", "by": user]) }
+                catch { appLog("Controlegetallen naar de catalogus mislukt: \(error)"); return }
+                i += 2000
+            }
+            appLog("Controlegetallen bewaard in de catalogus: \(items.count) voor \(disk)")
+        }
     }
 }

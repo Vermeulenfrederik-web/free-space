@@ -77,7 +77,11 @@ main{overflow:hidden;display:flex;flex-direction:column;min-width:0}
 .grip::after{content:"";position:absolute;left:3px;top:0;bottom:0;width:1px;background:var(--line)}
 .grip:hover::after,.grip.drag::after{background:var(--accent);width:2px;left:2.5px}
 body.resizing,body.resizing *{cursor:col-resize!important;user-select:none!important}
-.row{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:6px;cursor:default;white-space:nowrap}
+.row{display:flex;align-items:center;gap:9px;padding:6px 8px;border-radius:6px;cursor:default;white-space:nowrap;
+  -webkit-user-select:none;user-select:none}
+/* in de Mac-app: rijen slepen in plaats van tekst selecteren (WebKit) */
+.row[draggable="true"]{-webkit-user-drag:element}
+#cols{-webkit-user-select:none;user-select:none}
 .row:hover{background:#252528}
 .row.sel{background:var(--accent-d)}
 .row.sel .nm{color:#ffffff}
@@ -85,6 +89,17 @@ body.resizing,body.resizing *{cursor:col-resize!important;user-select:none!impor
 .row .sz{color:var(--dim);font-size:11.5px;font-variant-numeric:tabular-nums}
 .row .chev{color:var(--dim)}
 .ic{width:18px;height:18px;flex:none;display:grid;place-items:center}
+.row.pend{cursor:default}
+.row .newtag{flex:none;margin-left:6px;font-size:10px;font-weight:600;color:#0b1d20;background:var(--accent);border-radius:4px;padding:1px 5px}
+.col.dropon{outline:2px solid var(--accent);outline-offset:-3px;background:rgba(46,205,216,.06)}
+.row.dropon,.disk.dropon{outline:2px solid var(--accent);outline-offset:-2px;background:rgba(46,205,216,.12)}
+label.bkon{display:flex;align-items:center;gap:7px;cursor:pointer;color:var(--muted);text-transform:none;letter-spacing:0;font-size:13px}
+label.bkon input{accent-color:var(--accent);margin:0}
+/* beeldje als icoon in de lijst, zoals in Finder; tot het geladen is blijft het gewone icoontje staan */
+.row .ic{position:relative}
+.row .ic img.rth{position:absolute;left:-2px;top:-2px;width:22px;height:22px;object-fit:contain;opacity:0;border-radius:2px}
+.row .ic.th img.rth{opacity:1}
+.row .ic.th svg{visibility:hidden}
 .empty{color:var(--dim);padding:40px 20px;text-align:center}
 .welcome{margin:auto;text-align:center;color:var(--muted);max-width:420px}
 .home{margin:auto;width:100%;max-width:680px;padding:40px 24px 24px;text-align:center}
@@ -378,12 +393,26 @@ input:focus,select:focus{border-color:var(--accent)}
 .tn .tw{width:10px;color:var(--dim);display:inline-block}
 .tkids{padding-left:14px}
 @media (max-width:760px){ .cmpg{grid-template-columns:1fr} .dbar .grp{margin-left:0} }
+/* Twee mappen vergelijken (zelfde opmaak als "Toon" bij Dubbel) */
+.fch{display:flex;align-items:center;gap:6px;white-space:normal !important}
+.fch span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fch .btn{padding:1px 8px;font-size:11px}
+.tn .fcx,.tn .fcx0{width:13px;height:13px;margin:0 2px 0 0;flex:none;accent-color:var(--accent)}
+.tn .fcx0{display:inline-block}
+.tn.diff .nm{color:#ffd27a}
+.fc-act{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 0 2px;margin-top:8px;background:var(--panel);border-top:1px solid var(--line)}
+.fc-act .info{color:var(--muted);font-size:12px;flex:1;min-width:200px}
+.fc-act .btn{padding:5px 11px}
+.fc-pick .list{max-height:360px;overflow:auto;margin-top:8px}
+.fc-pick .lrow small{display:block;color:var(--dim);font-family:var(--mono);font-size:11px}
 /* meerdere items geselecteerd (Cmd/Shift+klik) */
 .row.msel{background:#1d4f7a}
 .row .sz.cd{display:inline-flex;align-items:center;flex:none}
 .row .sz.cd .fsz{min-width:56px;text-align:right}
 .row .nm{min-width:70px}
-.row .fdt{color:var(--dim);font-size:11px;margin-left:10px;white-space:nowrap;width:38px;text-align:right}
+.row .fdt{color:var(--dim);font-size:11px;margin-left:12px;white-space:nowrap;min-width:104px;text-align:left;font-variant-numeric:tabular-nums}
+/* de laatste kolom vult de lege ruimte, zodat naam, grootte en datum passen */
+.col.last{flex:1 0 auto;min-width:440px}
 .row .chev{width:8px;flex:none}
 .dsep{display:flex;align-items:center;gap:8px;margin:10px 8px 4px;color:var(--dim);font-size:11px}
 .dsep span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -434,6 +463,7 @@ body.ro .capsel{pointer-events:none;opacity:.7}
   .disk{padding:14px 12px}
   .cols .col{display:none;width:100%!important;border:none}
   .cols .col.last{display:block}
+  .row .fdt{min-width:0;margin-left:8px}
   .cols .grip{display:none}
   .row{padding:11px 8px}
   .mback{display:flex;align-items:center;gap:6px;background:none;border:none;color:var(--accent);font-size:15px;padding:10px 14px;cursor:pointer}
@@ -581,8 +611,39 @@ function toggleDsort(e){
   loadDisks();
 }
 
+// Van de Macs in een team zie je alleen je eigen Mac; die van collega's blijven privé.
+// Een Mac herken je aan het soort "intern", of aan hoe de app hem inleest (uuid "mac:…", met een lijst mappen),
+// ook als iemand er per ongeluk HDD of SSD bij koos.
+const isMacDisk = d => d.kind === 'intern' || String(d.uuid || '').startsWith('mac:') || !!(d.folders && d.folders !== '[]');
+const LIVE_MAC = name => ({id: -1, root_id: -1, name, kind: 'intern', live: true, total_size: 0, file_count: 0});
+// map op de Mac live ophalen (de app leest ze rechtstreeks); nummers per pad, zodat selecties blijven kloppen
+S.liveIds = new Map(); let liveSeq = -1000000, liveReq = 0; const liveWait = {};
+function liveList(path){
+  return new Promise(res => { const r = ++liveReq; liveWait[r] = res; appPost({cmd: 'liveList', req: r, path}); setTimeout(() => { if(liveWait[r]){ delete liveWait[r]; res([]); } }, 15000); });
+}
+window.liveListDone = (r, items) => {
+  const res = liveWait[r]; if(!res) return; delete liveWait[r];
+  const me = S.disk ? S.disk.name : '';
+  res(items.map(e => {
+    if(!S.liveIds.has(e.path)) S.liveIds.set(e.path, liveSeq--);
+    return Object.assign(e, {id: S.liveIds.get(e.path), kind: e.is_dir ? 'folder' : kindOfName(e.name), ext: e.is_dir ? '' : e.name.split('.').pop().toLowerCase(),
+                             disk_name: me, live: true, desc_files: e.is_dir ? 0 : 1});
+  }).sort((a, b) => (b.is_dir - a.is_dir) || a.name.localeCompare(b.name, 'nl', {numeric: true})));
+};
+function otherMac(d){
+  if(!isMacDisk(d)) return false;
+  if(S.team && S.team.share_macs) return false;     // Macs gedeeld in deze catalogus: overal tonen
+  const me = (window.__scPrefs || {}).mac;
+  if(inMacApp() && me) return d.name !== me;
+  // in de browser (bv. Home Assistant): alleen de Mac die jij zelf inleest (op je gebruikersnaam), anders geen enkele
+  const u = (localStorage.getItem('user') || '').trim().toLowerCase();
+  return !u || (d.indexed_by || '').trim().toLowerCase() !== u;
+}
 async function loadDisks(){
-  S.disks = sortDisks(await api('/api/disks'));
+  S.disks = sortDisks((await api('/api/disks')).filter(d => !otherMac(d)));
+  // Je eigen Mac staat niet in deze catalogus (bv. in een team): toch tonen, live van de schijf (Mac-app)
+  const me = (window.__scPrefs || {}).mac;
+  if(inMacApp() && me && !S.disks.some(d => d.name === me)) S.disks.push(LIVE_MAC(me));
   const hadDisk = !!S.disk;
   let moved = null;
   if(S.disk){
@@ -591,7 +652,7 @@ async function loadDisks(){
     // de catalogus werd vernieuwd (bv. nieuwe kopie op de Mac) en de schijf kreeg een ander nummer: dezelfde schijf terugzoeken
     if(!S.disk) moved = S.disks.find(d => (old.uuid && d.uuid === old.uuid) || d.name === old.name) || null;
   }
-  const groups = [['kaart','Kaarten'], ['ssd','SSD'], ['hdd','HDD'], [null,'Type onbekend'], ['intern','Intern · Mac']];
+  const groups = [['kaart','Kaarten'], ['ssd','SSD'], ['hdd','HDD'], [null,'Type onbekend'], ['intern','Intern · eigen Mac']];
   let html = '';
   const now = Date.now() / 1000;
   // een kaart staat in de zijbalk zolang ze aangesloten is, en nog een uur daarna
@@ -676,6 +737,12 @@ function diskCard(d){
       <div class="top"><span class="dot"></span><span class="nm">${esc(d.name)}</span><span style="color:var(--dim);font-size:11.5px">${d.capacity ? fmtBytes(d.capacity) : fmtBytes(d.total_size)}</span>${thumbBtn(d)}${ejectBtn(d)}</div>
       ${cardFill(d)}
       <div class="status" style="margin-top:6px">${num(d.file_count || 0)} bestanden · ${nowhere > 0 ? `<b style="color:var(--bad, #ff8f7d)">${num(nowhere)} nog nergens</b>` : '<span style="color:var(--ok)">alles staat ergens</span>'}</div>
+    </div>`;
+  }
+  if(d.live){
+    return `<div class="disk ${S.disk && S.disk.id===d.id ? 'sel':''}" data-id="${d.id}">
+      <div class="top"><span class="dot"></span><span class="nm">${esc(d.name)}</span></div>
+      <div class="status" style="margin-top:6px">Live van deze Mac · niet ingelezen</div>
     </div>`;
   }
   if(d.kind === 'intern'){
@@ -815,7 +882,7 @@ async function openDisk(id, keepInspector){
   S.disk = S.disks.find(d => d.id === id);
   show('browse');
   setM('main');
-  S.columns = [{ parent: S.disk.root_id, items: await api('/api/list?parent='+S.disk.root_id), sel:null }];
+  S.columns = [{ parent: S.disk.root_id, items: S.disk.live ? await liveList('/') : await api('/api/list?parent='+S.disk.root_id), sel:null }];
   renderCols();
   if(!keepInspector) diskInspector(S.disk);
   loadDisks();
@@ -849,12 +916,47 @@ function actionButtons(){
   const dests = window.__scDest || [];
   return `<div class="acts">
       <button class="btn wide" onclick="selReveal()">Toon in Finder</button>
-      <button class="btn wide" onclick="selCopy()" title="Daarna plakken in Finder met Cmd+V">Kopiëren (plakken in Finder)</button>
       <button class="btn wide" onclick="selToProject()">Toevoegen aan bestaand project…</button>
       <button class="btn wide primary" onclick="selNewProject()">Nieuw project…</button>
       ${dests.map(d => `<button class="btn wide" onclick="selToDest('${esc(d.id)}')">Naar ${esc(d.name)}…</button>`).join('')}
     </div>`;
 }
+
+// Plakken in Free Space: wat in Finder of hier gekopieerd is, gaat gecontroleerd naar de map die nu open staat
+function pasteFolderId(){
+  if(!S.disk || S.view !== 'browse' || !S.columns.length) return null;
+  return S.columns[S.columns.length - 1].parent;
+}
+function pasteButton(){
+  if(!inMacApp() || !S.disk || S.disk.kind === 'kaart') return '';
+  const on = diskMounted(S.disk.name);
+  return `<button class="btn wide" onclick="pasteHere()" ${on ? 'title="Plakken in de map die open staat (Cmd+V)"' : `disabled title="${esc(S.disk.name)} is niet aangesloten"`}>Plakken</button>`;
+}
+async function pasteHere(){
+  if(!inMacApp() || !S.disk || S.disk.kind === 'kaart') return;
+  if(!diskMounted(S.disk.name)){ alertModal(`${S.disk.name} is niet aangesloten: plakken kan niet.`); return; }
+  const pid = pasteFolderId(); if(pid == null) return;
+  const chain = await api('/api/path?id=' + pid);
+  const last = chain && chain[chain.length - 1];
+  appPost({cmd: 'paste', disk: S.disk.name, items: [], path: last ? last.path : '/', name: last ? (last.name || S.disk.name) : S.disk.name});
+}
+// Cmd+C: kopiëren (plakken in Finder of hier met Cmd+V)
+document.addEventListener('keydown', ev => {
+  if(!(ev.metaKey || ev.ctrlKey) || ev.key.toLowerCase() !== 'c') return;
+  if(ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable]')) return;
+  if(String(window.getSelection && window.getSelection()).length) return;      // tekst geselecteerd: gewoon tekst kopiëren
+  if(!inMacApp() || !S.disk || S.view !== 'browse' || !S.selItems || !S.selItems.length || $('#modalBg').classList.contains('show')) return;
+  if(!diskMounted(S.selDisk || S.disk.name)) return;
+  ev.preventDefault();
+  selCopy();
+});
+document.addEventListener('keydown', ev => {
+  if(!(ev.metaKey || ev.ctrlKey) || ev.key.toLowerCase() !== 'v') return;
+  if(ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable]')) return;
+  if(!inMacApp() || !S.disk || S.view !== 'browse' || $('#modalBg').classList.contains('show')) return;
+  ev.preventDefault();
+  pasteHere();
+});
 
 function selReveal(){
   appPost({cmd: 'reveal', disk: S.selDisk, items: S.selItems.map(x => ({path: x.path, is_dir: x.is_dir}))});
@@ -899,12 +1001,30 @@ function selPayload(target){
 
 const yymmdd = t => { const d = new Date(t * 1000); return String(d.getFullYear()).slice(2) + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0'); };
 
+// Backup op een tweede schijf: de app kopieert eerst naar het project, daarna dezelfde mappen naar de backup-schijf
+function bkSelect(){
+  if(!inMacApp()) return '';
+  const src = S.selDisk || (S.disk && S.disk.name);
+  const opts = S.disks.filter(d => diskMounted(d.name) && d.kind !== 'kaart' && d.name !== src);
+  if(!opts.length) return '';
+  const cur = localStorage.getItem('bkDisk') || '';
+  return `<label class="bkon"><input type="checkbox" id="bkon" onchange="$('#bkbox').hidden = !this.checked"> Ook een backup op een tweede schijf</label>
+    <div id="bkbox" hidden><select id="bkd">${opts.map(d => `<option value="${esc(d.name)}" ${d.name === cur ? 'selected' : ''}>${esc(d.name)}${d.kind ? ' · ' + KIND(d.kind) : ''}</option>`).join('')}</select>
+    <p style="color:var(--dim);font-size:12px;margin:4px 0 0">Eerst naar het project, daarna in dezelfde mappen op de backup-schijf, ook gecontroleerd. De kaart mag eruit zodra de eerste kopie klaar is.</p></div>`;
+}
+function bkVal(main){
+  const el = $('#bkd'), on = $('#bkon'); if(!el || !on || !on.checked) return {};
+  localStorage.setItem('bkDisk', el.value);
+  return el.value && el.value !== main ? {backup: el.value} : {};
+}
+
 async function selToProject(){
   const places = await api('/api/project_places');
   modal(`<h2>Toevoegen aan bestaand project</h2>
     <input type="text" id="cpq" placeholder="Zoek project…" autocomplete="off">
     <div class="cplist" id="cplist"></div>
     <p style="color:var(--dim);font-size:12px">Alleen projecten op een schijf die nu aangesloten is, kunnen gekozen worden.</p>
+    ${bkSelect()}
     <div class="actions"><button class="btn" onclick="closeModal()">Annuleren</button></div>`);
   const draw = () => {
     const q = $('#cpq').value.trim().toLowerCase();
@@ -915,8 +1035,9 @@ async function selToProject(){
       || '<div style="padding:12px;color:var(--dim)">Geen projecten gevonden.</div>';
     $('#cplist').querySelectorAll('.cprow:not(.off)').forEach(r => r.onclick = () => {
       const p = places[+r.dataset.k];
+      const bk = bkVal(p.disk);
       closeModal();
-      appPost(selPayload({type: 'project', disk: p.disk, path: p.path, name: p.name}));
+      appPost(selPayload(Object.assign({type: 'project', disk: p.disk, path: p.path, name: p.name}, bk)));
     });
   };
   $('#cpq').oninput = draw;
@@ -941,6 +1062,7 @@ function selNewProject(){
       <span>of typ zelf een datum (${dfmt})</span></div>
     <label>Soort</label>
     <div class="kbtn">${kinds.map(k => `<button data-t="${esc(k)}">${esc(tplLabel(k, tpls[k]))}</button>`).join('')}<button data-t="los">Los</button></div>
+    ${bkSelect()}
     <p style="color:var(--dim);font-size:12px;margin-top:12px">Daarna kies je in Finder waar het project moet komen: op een schijf of op deze Mac.</p>
     <div id="nperr" style="color:var(--warn);margin-top:10px"></div>
     <div class="actions"><button class="btn" onclick="closeModal()">Annuleren</button><button class="btn primary" id="npgo">Plaats kiezen…</button></div>`);
@@ -956,11 +1078,12 @@ function selNewProject(){
     if(!DATE_RX[dfmt].test(d)){ $('#nperr').textContent = `De datum moet zo geschreven zijn: ${dfmt}.`; return; }
     if(!n){ $('#nperr').textContent = 'Geef het project een naam.'; return; }
     localStorage.setItem('ptype', ptype);
+    const bk = bkVal();
     closeModal();
     // de mappen meesturen: zo kent de app ook eigen soorten
     const t = ptype === 'los' ? {folders: [], media: ''} : tpls[ptype];
     const extra = (S.team && S.team.configured && t) ? {folders: t.folders || [], media: t.media || ''} : {};
-    appPost(selPayload(Object.assign({type: 'new', pick: true, folder: d + sep + n, ptype}, extra)));
+    appPost(selPayload(Object.assign({type: 'new', pick: true, folder: d + sep + n, ptype}, extra, bk)));
   };
 }
 
@@ -1024,11 +1147,12 @@ const LOCK_IC = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" str
 function rowHtml(e, sel){
   const card = S.disk && S.disk.kind === 'kaart';
   const base = e.is_dir ? (e.child_count + (e.child_count===1?' item':' items')) : fmtBytes(e.size);
-  const sz = card ? `<span class="fsz">${base}</span>${e.is_dir ? '' : `<span class="fdt">${hhmm(e.mtime)}</span>`}` : base;
+  // grootte en datum naast elkaar, zoals in Finder
+  const sz = `<span class="fsz">${base}</span>${e.is_dir ? '' : `<span class="fdt">${fdate(e.mtime)}</span>`}`;
   return `<div class="row ${sel?'sel':''}" data-id="${e.id}">
-    <span class="ic">${ICONS[e.kind]}</span><span class="nm" title="${esc(e.name)}">${esc(e.name)}</span>
+    <span class="ic">${ICONS[e.kind]}${!e.is_dir && thumbable(e.name) ? `<img class="rth" ${thumbAttrs(e, S.disk, 96)} loading="lazy" alt="" onload="this.parentNode.classList.add('th')">` : ''}</span><span class="nm" title="${esc(e.name)}">${esc(e.name)}</span>${e.pending ? '<span class="newtag">nieuw</span>' : ''}
     ${e.rating > 0 ? `<span class="stars" title="${e.rating} ${e.rating === 1 ? 'ster' : 'sterren'} (camera)">${'★'.repeat(e.rating)}</span>` : e.rating < 0 ? '<span class="stars rej" title="Afgekeurd in de camera">✕</span>' : ''}${e.locked ? `<span class="lock" title="Beveiligd in de camera">${LOCK_IC}</span>` : ''}
-    ${backupMark(e)}<span class="sz${card?' cd':''}">${sz}</span>${e.is_dir?'<span class="chev">›</span>':(card?'<span class="chev"></span>':'')}</div>`;
+    ${backupMark(e)}<span class="sz cd">${sz}</span>${e.is_dir?'<span class="chev">›</span>':(card?'<span class="chev"></span>':'')}</div>`;
 }
 
 // ---------------------------------------------------------------- kolombreedte (zoals in Finder)
@@ -1102,6 +1226,8 @@ function visItems(col){
     return true;
   });
 }
+const MAAND = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+function fdate(t){ if(!t) return ''; const d = new Date(t * 1000); return `${d.getDate()} ${MAAND[d.getMonth()]} ${d.getFullYear()} ${hhmm(t)}`; }
 function hhmm(t){ if(!t) return ''; const d = new Date(t * 1000); return String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0'); }
 function dayKey(t){ const d = new Date(t * 1000); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); }
 function dayLabel(t){
@@ -1130,11 +1256,77 @@ function colHtml(col){
 
 // kolommen opnieuw ophalen, scrollpositie behouden
 async function refreshColsKeep(){
+  // Na opnieuw inlezen krijgen alle mappen en bestanden nieuwe nummers: de kolommen daarom op pad terugzoeken,
+  // anders blijf je de oude inhoud zien (bv. een net gekopieerd bestand verschijnt niet).
+  if(!S.disk || !S.columns.length) return;
+  if(S.disk.live){
+    const pos0 = [...document.querySelectorAll('#cols .col')].map(c => c.scrollTop);
+    for(let i = 0; i < S.columns.length; i++){
+      const prev = S.columns[i - 1], e = prev ? prev.items.find(x => x.id === prev.sel) : null;
+      S.columns[i].items = await liveList(i === 0 ? '/' : (e ? e.path : '/'));
+    }
+    renderCols();
+    document.querySelectorAll('#cols .col').forEach((c, i) => { if(pos0[i]) c.scrollTop = pos0[i]; });
+    return;
+  }
   const pos = [...document.querySelectorAll('#cols .col')].map(c => c.scrollTop);
-  for(const col of S.columns) col.items = await api('/api/list?parent=' + col.parent);
+  const pathOf = (col, id) => { const e = (col.items || []).find(x => x.id === id); return e ? e.path : null; };
+  const paths = S.columns.map((col, i) => i === 0 ? '/' : pathOf(S.columns[i - 1], S.columns[i - 1].sel));
+  const selPaths = S.columns.map(col => pathOf(col, col.sel));
+  const mselPaths = S.msel ? [...S.msel.ids].map(id => pathOf(S.columns[S.msel.col] || {}, id)).filter(Boolean) : null;
+  const disk = S.disk.name, out = [];
+  for(let i = 0; i < S.columns.length; i++){
+    let parent = S.columns[i].parent;
+    if(paths[i]){
+      const r = await api(`/api/entry_at?disk=${encodeURIComponent(disk)}&path=${encodeURIComponent(paths[i])}`);
+      if(r && r.id) parent = r.id; else if(i > 0) break;     // map bestaat niet meer: hier stoppen
+    }
+    const items = await api('/api/list?parent=' + parent);
+    if(!Array.isArray(items)) break;
+    const col = Object.assign({}, S.columns[i], {parent, items});
+    const sp = selPaths[i];
+    col.sel = sp ? ((items.find(x => x.path === sp) || {}).id ?? null) : null;
+    out.push(col);
+    if(i < S.columns.length - 1 && col.sel == null) break;
+  }
+  if(!out.length || !S.disk || S.disk.name !== disk) return;
+  if(S.msel && mselPaths){
+    const col = out[S.msel.col];
+    S.msel.ids = new Set(col ? col.items.filter(x => mselPaths.includes(x.path)).map(x => x.id) : []);
+    if(!S.msel.ids.size) S.msel = null;
+  }
+  S.columns = out;
   renderCols();
   document.querySelectorAll('#cols .col').forEach((c, i) => { if(pos[i]) c.scrollTop = pos[i]; });
 }
+// De Mac-app meldt meteen na het kopiëren wat er op de bestemming bijkwam: al tonen in de open kolommen,
+// nog voor het opnieuw inlezen klaar is (dat vervangt ze daarna door de echte gegevens).
+const EXT_KIND = {video: 'mov mp4 mxf r3d braw crm mts m2ts avi m4v mkv insv lrv', image: 'jpg jpeg png heic heif cr3 cr2 arw nef dng tif tiff raf orf rw2 gif webp psd',
+                  audio: 'wav mp3 aif aiff m4a flac bwf'};
+const kindOfName = n => { const x = n.split('.').pop().toLowerCase(); for(const k in EXT_KIND) if(EXT_KIND[k].split(' ').includes(x)) return k; return 'file'; };
+let fakeId = -1;
+window.addCopied = (disk, files) => {
+  if(!S.disk || S.disk.name !== disk || !S.columns.length) return;
+  if(S.disk.live) return refreshColsKeep();          // de Mac live: gewoon opnieuw van de schijf lezen
+  const pathOf = (col, id) => { const e = (col.items || []).find(x => x.id === id); return e ? e.path : null; };
+  let changed = false;
+  S.columns.forEach((col, i) => {
+    const cp = i === 0 ? '' : pathOf(S.columns[i - 1], S.columns[i - 1].sel);
+    if(cp == null) return;
+    const items = col.items || (col.items = []);
+    for(const f of files){
+      if(!f.path.startsWith(cp + '/')) continue;
+      const rest = f.path.slice(cp.length + 1), k = rest.indexOf('/');
+      const name = k < 0 ? rest : rest.slice(0, k), path = cp + '/' + name;
+      const have = items.find(x => x.path === path);
+      if(have){ if(k >= 0 && have.is_dir){ have.desc_files = (have.desc_files || 0) + 1; have.size = (have.size || 0) + f.size; if(have.pending) have.child_count = (have.child_count || 0) + 1; changed = true; } continue; }
+      items.push(k < 0 ? {id: fakeId--, name, path, is_dir: 0, kind: kindOfName(name), size: f.size, mtime: f.mtime, pending: true}
+                       : {id: fakeId--, name, path, is_dir: 1, kind: 'folder', size: f.size, desc_files: 1, child_count: 1, mtime: f.mtime, pending: true});
+      changed = true;
+    }
+  });
+  if(changed) renderCols();
+};
 // de Mac-app meldt meteen na het kopiëren welke bestanden nu veilig staan
 window.markCopied = (disk, paths) => {
   if(!S.disk || S.disk.name !== disk) return;
@@ -1163,12 +1355,19 @@ setInterval(async () => {
 function renderCols(){
   const c = $('#cols');
   const n = S.columns.length;
-  c.innerHTML = S.columns.map((col, i) => `<div class="col${i===n-1?' last':''}" data-i="${i}" style="width:${colWidth(i)}px">${colHtml(col)}</div>${i===n-1 ? '' : `<div class="grip" data-i="${i}" title="Sleep om de kolom breder of smaller te maken. Dubbelklik: passend maken. Met Option (alt): alle kolommen."></div>`}`).join('');
+  // scrollpositie per kolom bewaren (bv. bij Shift+klik onderaan een lange kaart)
+  const keep = {};
+  c.querySelectorAll('.col[data-p]').forEach(el => { keep[el.dataset.i + ':' + el.dataset.p] = el.scrollTop; });
+  c.innerHTML = S.columns.map((col, i) => `<div class="col${i===n-1?' last':''}" data-i="${i}" data-p="${col.parent}" style="width:${colWidth(i)}px">${colHtml(col)}</div>${i===n-1 ? '' : `<div class="grip" data-i="${i}" title="Sleep om de kolom breder of smaller te maken. Dubbelklik: passend maken. Met Option (alt): alle kolommen."></div>`}`).join('');
   c.querySelectorAll('.grip').forEach(g => initGrip(g, +g.dataset.i));
+  c.querySelectorAll('.col[data-p]').forEach(el => { const t = keep[el.dataset.i + ':' + el.dataset.p]; if(t) el.scrollTop = t; });
   c.querySelectorAll('.col').forEach(colEl => {
     const i = +colEl.dataset.i;
     colEl.querySelectorAll('.row').forEach(r => {
+      const it0 = (S.columns[i].items || []).find(x => x.id === +r.dataset.id);
+      if(it0 && it0.pending){ r.classList.add('pend'); r.title = 'Net gekopieerd en gecontroleerd. De details verschijnen zodra de schijf opnieuw ingelezen is.'; return; }
       r.onclick = ev => (ev.metaKey || ev.shiftKey || ev.ctrlKey) ? multiClick(i, +r.dataset.id, ev.shiftKey) : clickItem(i, +r.dataset.id);
+      if(inMacApp()) r.draggable = true;
       if(S.msel && S.msel.col === i && S.msel.ids.has(+r.dataset.id)) r.classList.add('msel');
     });
   });
@@ -1176,6 +1375,91 @@ function renderCols(){
   renderCrumbs();
   const selEl = c.querySelector(`.col[data-i="${S.focusCol ?? 0}"] .row.sel`);
   if(selEl) selEl.scrollIntoView({block:'nearest'});
+}
+
+// ---------------------------------------------------------------- slepen (Mac-app)
+// Sleep bestanden of mappen op een map (of op een schijf links): kopiëren, gecontroleerd. Met Cmd: verplaatsen.
+// Hangt een schijf niet aan de Mac, dan wacht een venster tot ze aangesloten wordt (of je annuleert).
+S.drag = null;
+document.addEventListener('dragstart', ev => {
+  const r = ev.target.closest && ev.target.closest('#cols .row');
+  if(!r || !inMacApp() || !S.disk) return;
+  const i = +r.closest('.col').dataset.i, id = +r.dataset.id, col = S.columns[i];
+  const items = (S.msel && S.msel.col === i && S.msel.ids.has(id)) ? col.items.filter(e => S.msel.ids.has(e.id)) : col.items.filter(e => e.id === id);
+  S.drag = {disk: S.disk.name, items: items.map(e => ({path: e.path, is_dir: e.is_dir, mtime: e.mtime || 0, name: e.name}))};
+  ev.dataTransfer.effectAllowed = 'copyMove';
+  ev.dataTransfer.setData('text/plain', items.map(e => e.name).join('\n'));
+});
+document.addEventListener('dragend', () => { S.drag = null; document.querySelectorAll('.dropon').forEach(x => x.classList.remove('dropon')); });
+function dropTarget(ev){
+  if(!S.drag) return null;
+  const r = ev.target.closest && ev.target.closest('#cols .row');
+  if(r){
+    const i = +r.closest('.col').dataset.i, e = (S.columns[i].items || []).find(x => x.id === +r.dataset.id);
+    if(!e || !e.is_dir) return null;
+    if(S.disk.name === S.drag.disk && S.drag.items.some(x => e.path === x.path || e.path.startsWith(x.path + '/'))) return null;
+    return {el: r, disk: S.disk.name, path: e.path, name: e.name};
+  }
+  // lege ruimte in een kolom: in de map die die kolom toont (de eerste kolom = bovenaan op de schijf)
+  const ce = ev.target.closest && ev.target.closest('#cols .col[data-i]');
+  if(ce){
+    const i = +ce.dataset.i;
+    let path = '/', name = S.disk.name;
+    if(i > 0){
+      const prev = S.columns[i - 1], e = (prev.items || []).find(x => x.id === prev.sel);
+      if(!e) return null;
+      path = e.path; name = e.name;
+    }
+    if(S.disk.name === S.drag.disk && S.drag.items.some(x => path === x.path || path.startsWith(x.path + '/') || x.path.slice(0, x.path.lastIndexOf('/')) === (path === '/' ? '' : path))) return null;
+    return {el: ce, disk: S.disk.name, path, name};
+  }
+  const d = ev.target.closest && ev.target.closest('#disks .disk[data-id]');
+  if(d){
+    const x = S.disks.find(z => z.id === +d.dataset.id);
+    if(!x || x.kind === 'kaart') return null;
+    return {el: d, disk: x.name, path: '/', name: x.name};
+  }
+  return null;
+}
+document.addEventListener('dragover', ev => {
+  const t = dropTarget(ev); if(!t) return;
+  ev.preventDefault();
+  ev.dataTransfer.dropEffect = ev.metaKey ? 'move' : 'copy';
+  document.querySelectorAll('.dropon').forEach(x => { if(x !== t.el) x.classList.remove('dropon'); });
+  t.el.classList.add('dropon');
+});
+document.addEventListener('dragleave', ev => { const el = ev.target.closest && ev.target.closest('.dropon'); if(el && !el.contains(ev.relatedTarget)) el.classList.remove('dropon'); });
+document.addEventListener('drop', ev => {
+  const t = dropTarget(ev); if(!t) return;
+  ev.preventDefault();
+  t.el.classList.remove('dropon');
+  const drag = S.drag, move = ev.metaKey;
+  S.drag = null;
+  const go = () => appPost({cmd: 'offload', disk: drag.disk, items: drag.items.map(x => ({path: x.path, is_dir: x.is_dir, mtime: x.mtime})),
+                            target: {type: 'folder', disk: t.disk, path: t.path, name: t.name, move}});
+  const what = drag.items.length === 1 ? drag.items[0].name : `${drag.items.length} items`;
+  const run = () => waitForDisks([drag.disk, t.disk], go);
+  if(move && drag.disk !== t.disk){
+    modal(`<h2>Verplaatsen naar ${esc(t.disk)}?</h2>
+      <p>${esc(what)} gaat naar <b>${esc(t.name)}</b>. Eerst wordt alles gekopieerd en gecontroleerd; pas daarna gaan de originelen op ${esc(drag.disk)} naar de prullenbak.</p>
+      <div class="actions"><button class="btn" onclick="closeModal()">Annuleren</button><button class="btn primary" id="mvgo">Verplaatsen</button></div>`);
+    $('#mvgo').onclick = () => { closeModal(); run(); };
+  } else run();
+});
+// Wachten tot alle schijven aan de Mac hangen; anders een venster "Sluit nu … aan" met Annuleren
+function waitForDisks(names, then){
+  const need = () => [...new Set(names)].filter(n => !diskMounted(n));
+  if(!need().length) return then();
+  modal(`<h2>Schijf niet aangesloten</h2><p id="wdtxt"></p>
+    <p style="color:var(--dim);font-size:12px">Zodra de schijf aan de Mac hangt, gaat het vanzelf verder.</p>
+    <div class="actions"><button class="btn" id="wdcancel">Annuleren</button></div>`);
+  const upd = () => { const n = need(); $('#wdtxt').innerHTML = `Sluit nu <b>${n.map(esc).join('</b> en <b>')}</b> aan, of annuleer.`; return n.length; };
+  upd();
+  const t = setInterval(() => {
+    if(!$('#wdtxt')){ clearInterval(t); return; }          // venster dicht
+    if(!upd()){ clearInterval(t); closeModal(); then(); }
+  }, 1000);
+  $('#wdcancel').onclick = () => { clearInterval(t); closeModal(); };
 }
 
 // Cmd+klik: los erbij of eraf; Shift+klik: een reeks (zoals in Finder)
@@ -1213,7 +1497,7 @@ async function clickItem(i, id){
   col.sel = id;
   S.columns = S.columns.slice(0, i+1);
   S.focusCol = i;
-  if(item.is_dir) S.columns.push({ parent:id, items: await api('/api/list?parent='+id), sel:null });
+  if(item.is_dir) S.columns.push({ parent:id, items: S.disk.live ? await liveList(item.path) : await api('/api/list?parent='+id), sel:null });
   renderCols();
   qlUpdate();
   await inspect(id);
@@ -1250,7 +1534,7 @@ window.qlClosed = () => { S.qlOpen = false; };
 function renderCrumbs(){
   const parts = [{label:S.disk.name, i:-1}];
   S.columns.forEach((col,i) => { if(col.sel){ const it = col.items.find(e=>e.id===col.sel); if(it && it.is_dir) parts.push({label:it.name, i}); }});
-  const tools = (S.disk.kind === 'ssd' || S.disk.kind === 'intern')
+  const tools = !S.disk.live && (S.disk.kind === 'ssd' || S.disk.kind === 'intern')
     ? `<div class="tools"><label class="switch"><input type="checkbox" id="bk" ${S.showBackup?'checked':''}><span class="knob"></span>Toon wat al gebackupt is</label></div>`
     : S.disk.kind === 'kaart'
     ? `<div class="tools"><label class="switch" title="Verbergt bestanden die al op een SSD, HDD of de Mac staan. Mappen blijven zichtbaar."><input type="checkbox" id="onew" ${S.onlyNew?'checked':''}><span class="knob"></span>Nog niet gebackupt</label>
@@ -1320,7 +1604,32 @@ function cardInspector(d){
     <button class="btn wide danger rw" style="margin-top:14px" onclick="deleteDisk(${d.id})">Kaart uit de catalogus halen…</button>`;
 }
 
+// Detail van een bestand of map op de Mac zelf (live, niet uit de catalogus)
+function liveInspect(id){
+  let e = null;
+  for(const c of S.columns){ e = (c.items || []).find(x => x.id === id); if(e) break; }
+  if(!e) return;
+  const disk = S.disk;
+  $('#insp').innerHTML = `
+    <div class="thumb">${big(ICONS[e.kind] || ICONS.file, 44)}${!e.is_dir && thumbable(e.name) ? `<img class="timg" ${thumbAttrs(e, disk, 640)} alt="" onload="this.classList.add('ok')">` : ''}</div>
+    <h3>${esc(e.name)}</h3><span class="badge">${e.is_dir ? 'Map' : (KIND_NL[e.kind] || 'Bestand')}${e.ext ? ' · ' + esc(e.ext.toUpperCase()) : ''}</span>
+    <dl class="kv">
+      <dt>Schijf</dt><dd><span class="disktag">${esc(disk.name)}</span><span class="kindtag">live</span></dd>
+      <dt>Map</dt><dd style="font-family:var(--mono);font-size:11.5px;color:var(--muted)">${esc(e.path.split('/').slice(0,-1).join('/') || '/')}</dd>
+      ${e.is_dir ? `<dt>Inhoud</dt><dd>${num(e.child_count || 0)} items</dd>` : `<dt>Grootte</dt><dd>${fmtBytes(e.size)}</dd>`}
+      <dt>Gewijzigd</dt><dd>${fmtDateTime(e.mtime)}</dd>
+    </dl>
+    ${actionButtons()}
+    <p style="color:var(--dim);font-size:12px;margin-top:10px">Live van deze Mac: niet ingelezen in de catalogus, dus collega's zien dit niet.</p>`;
+  S.selItems = [{path: e.path, is_dir: e.is_dir, size: e.size, mtime: e.mtime}];
+  S.selDisk = disk.name;
+}
 function diskInspector(d){
+  if(d.live){
+    $('#insp').innerHTML = `<div class="thumb">${big(ICONS.mac || ICONS.folder, 44)}</div><h3>${esc(d.name)}</h3><span class="badge">Deze Mac · live</span>
+      <p style="color:var(--muted);font-size:13px;line-height:1.5;margin-top:12px">Je Mac wordt niet ingelezen in deze catalogus. Je ziet hem hier live: bladeren, slepen, kopiëren en plakken werken gewoon, maar collega's zien hem niet en hij telt niet mee bij zoeken.</p>`;
+    return;
+  }
   if(d.kind === 'kaart') return cardInspector(d);
   const intern = d.kind === 'intern';
   const free = d.capacity ? Math.max(d.capacity - (d.total_size||0), 0) : null;
@@ -1446,6 +1755,7 @@ async function showFree(id){
 }
 
 async function inspect(id){
+  if(S.disk && S.disk.live) return liveInspect(id);
   const e = await api('/api/entry?id='+id);
   if(!e) return;
   const disk = S.disks.find(d => d.id === e.disk_id) || {};
@@ -1463,7 +1773,7 @@ async function inspect(id){
   }
   $('#insp').innerHTML = `
     <div class="thumb">${isVid ? `<div style="text-align:center">${ICONS.video.replace('width="16" height="16"','width="40" height="40"')}<div style="margin-top:6px;font-size:11px">${e.width?e.width+'×'+e.height:''}</div></div>` : big(ICONS[e.kind], 44)}
-      ${!e.is_dir && thumbable(e.name) ? `<img class="timg" src="api/thumb?id=${e.id}" alt="" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}</div>
+      ${!e.is_dir && thumbable(e.name) ? `<img class="timg" ${thumbAttrs(e, disk, 640)} alt="" onload="this.classList.add('ok')">` : ''}</div>
     <h3>${esc(e.name)}</h3><span class="badge">${KIND_NL[e.kind]}${e.ext?' · '+esc(e.ext.toUpperCase()):''}</span>
     <dl class="kv">
       <dt>Schijf</dt><dd><span class="disktag">${esc(e.disk_name)}</span>${disk.kind ? `<span class="kindtag">${KIND(disk.kind)}</span>` : ''}</dd>
@@ -1474,12 +1784,33 @@ async function inspect(id){
       <dt>Codec</dt><dd>${esc(e.codec||'–')}</dd><dt>Framerate</dt><dd>${e.fps?e.fps+' fps':'–'}</dd>` : ''}
     </dl>${$('#v-search').classList.contains('on') || isMobile() ? `<button class="btn wide" onclick="reveal(${e.id})">Toon in map</button>` : ''}
     ${e.is_dir && e.parent_id && disk.kind !== 'intern' && disk.kind !== 'kaart' && !isMobile() ? `<button class="btn wide rw" onclick="syncDialog(${e.id})" title="Alleen deze map opnieuw inlezen, de rest van de schijf blijft zoals hij is">Sync deze map…</button>` : ''}
-    ${inMacApp() && diskMounted(e.disk_name) && e.parent_id ? actionButtons() : ''}${extra}<div id="ptl"></div>`;
+    ${inMacApp() && diskMounted(e.disk_name) && e.parent_id ? actionButtons() : ''}
+    ${e.is_dir && !isMobile() ? `<button class="btn wide" onclick="openCompare(${e.id})" title="Deze map naast een andere leggen en zien wat verschilt">Vergelijk met een andere map…</button>` : ''}${extra}<div id="hashv"></div><div id="ptl"></div>`;
   if(inMacApp() && diskMounted(e.disk_name) && e.parent_id){
     S.selItems = [{path: e.path, is_dir: e.is_dir, size: e.size, mtime: e.mtime}];
     S.selDisk = e.disk_name;
   }
   if(e.is_dir && isProject(e.name)) projectSection(e.name, $('#ptl'), e.id);
+  hashInfo(e);
+}
+// Controlegetallen uit de catalogus: bij een bestand wanneer het gecontroleerd is, bij een map een MHL-rapport op vraag
+async function hashInfo(e){
+  const el = $('#hashv'); if(!el) return;
+  const q = `disk=${encodeURIComponent(e.disk_name)}&path=${encodeURIComponent(e.path)}`;
+  if(!e.is_dir){
+    const h = await api('/api/hash?' + q);
+    if(!h || !h.hash || !$('#hashv')) return;
+    const d = new Date(h.verified * 1000);
+    el.innerHTML = `<div class="sect">Gecontroleerd</div><div class="okbox" style="font-size:12.5px">Gekopieerd en gecontroleerd op ${d.getDate()} ${MAAND[d.getMonth()]} ${d.getFullYear()} ${hhmm(h.verified)}${h.by ? ' door ' + esc(h.by) : ''}.
+      <div style="font-family:var(--mono);font-size:11px;margin-top:4px;opacity:.8">xxHash64 ${esc(h.hash)}</div></div>`;
+    return;
+  }
+  const r = await api('/api/hash_count?' + q);
+  if(!r || !r.n || !$('#hashv')) return;
+  const can = inMacApp() && diskMounted(e.disk_name);
+  el.innerHTML = `<div class="sect">Gecontroleerd</div><p style="color:var(--muted);font-size:12.5px;margin:0 0 8px">${nfiles(r.n)} in deze map ${r.n === 1 ? 'is' : 'zijn'} met Free Space gekopieerd en gecontroleerd.</p>
+    <button class="btn wide" ${can ? `onclick="appPost({cmd:'mhl', disk:${esc(JSON.stringify(e.disk_name))}, items:[], path:${esc(JSON.stringify(e.path))}})"` : 'disabled'}
+      title="${can ? 'Een .mhl-bestand in deze map zetten, bv. om mee te geven aan een klant of montagehuis' : 'Sluit de schijf aan om het rapport in de map te zetten'}">MHL-rapport maken</button>`;
 }
 
 // ---------------------------------------------------------------- projecten
@@ -1644,6 +1975,7 @@ async function projectSection(name, box, currentEntry, full){
 
 // ---------------------------------------------------------------- dubbel
 async function loadPairs(){
+  S.cmp = null;
   $('#pairs').innerHTML = '<div class="empty">Laden…</div>';
   S.dubbel = await api('/api/dubbel');
   renderDubbel();
@@ -1673,7 +2005,8 @@ function renderDubbel(){
   items = items.slice().sort(sorter);
   const single = d.single.filter(match).slice().sort(sort === 'name' ? byName : sort === 'size' ? (a, b) => maxSize(b) - maxSize(a) : sorter);
   let html = `<div class="dtop"><div><h2>Projecten op meerdere schijven</h2>
-      <p>Per project de mappen onder elkaar, en of alles van de SSD of Mac al op een HDD staat.</p></div></div>
+      <p>Per project de mappen onder elkaar, en of alles van de SSD of Mac al op een HDD staat.</p></div>
+      <button class="btn" id="fcOpen" title="Kies zelf twee mappen en zie wat er verschilt">Twee mappen vergelijken</button></div>
     <div class="dbar"><input type="text" id="dq" placeholder="Zoek project…" autocomplete="off" value="${esc(S.dq || '')}">
       <select id="ddisk" style="width:auto;max-width:200px" title="Alleen projecten die op deze schijf staan"><option value="0">Alle schijven</option>${dlist.map(x => `<option value="${x.id}" ${x.id===ddisk?'selected':''}>${esc(x.name)}${x.kind ? ' · ' + KIND(x.kind) : ''}</option>`).join('')}</select>
       <span class="grp">Sorteer ${DSORT.map(([k, l]) => `<button class="btn ${sort===k?'on':''}" data-s="${k}">${l}</button>`).join('')}</span>
@@ -1706,6 +2039,227 @@ function renderDubbel(){
   $('#pairs').querySelectorAll('.dcopy[data-e]').forEach(r => r.onclick = ev => { ev.stopPropagation(); reveal(+r.dataset.e); });
   $('#pairs').querySelectorAll('.dshow').forEach(b => b.onclick = ev => { ev.stopPropagation(); toggleCompare(b); });
   $('#pairs').querySelectorAll('.dblock').forEach(b => b.onclick = ev => { if(!ev.target.closest('.cmpw')) selectBlock(b); });
+  $('#fcOpen').onclick = () => openCompare();
+  $('#pairs').querySelectorAll('[data-fc]').forEach(b => b.onclick = ev => { ev.stopPropagation(); const [x, y] = b.dataset.fc.split(','); openCompare(+x, +y); });
+}
+// ---------------------------------------------------------------- twee mappen vergelijken
+// Links en rechts een map (op eender welke schijf, ook als ze in de kast ligt). Vergelijkt op plek in de map,
+// naam en grootte. Ontbrekende bestanden kan je aanvinken en laten overzetten (Mac-app, beide schijven aangesloten).
+function openCompare(a, b){
+  document.querySelectorAll('#tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.v === 'pairs'));
+  show('pairs');
+  S.cmp = {a: a || null, b: b || null, r: null, filter: 'all', sel: new Set(), busy: false};
+  renderCompare();
+  if(a && b) runCompare();
+  else pickFolder(a ? 'b' : 'a');
+}
+async function runCompare(){
+  const c = S.cmp; if(!c || !c.a || !c.b) return;
+  c.busy = true; c.r = null; c.sel = new Set(); renderCompare();
+  const r = await api(`/api/folder_compare?a=${c.a}&b=${c.b}&full=1`);
+  if(S.cmp !== c) return;
+  c.busy = false; c.r = r || {error: true};
+  c.filter = 'all';
+  // standaard alles aangevinkt wat aan de andere kant ontbreekt; zelf uitvinken wat niet mee moet
+  if(r && r.rows) r.rows.forEach(x => { if(x.st === 'only_a' || x.st === 'only_b') c.sel.add(x.rel); });
+  renderCompare();
+}
+function pickFolder(side){
+  // in de Mac-app meteen Finder openen; zoeken op naam kan nog via "Zoek op naam"
+  if(inMacApp() && !S.fcSearch){ appPost({cmd: 'pickFolder', side}); return; }
+  S.fcSearch = false;
+  modal(`<div class="fc-pick"><h2>${side === 'a' ? 'Linker' : 'Rechter'} map kiezen</h2>
+    <p style="color:var(--muted);margin:0 0 10px">Zoek op de naam van de map, bv. een project of DCIM.</p>
+    <div style="display:flex;gap:8px"><input type="text" id="fcq" placeholder="Naam van de map…" autocomplete="off" style="flex:1">
+      <select id="fcd" style="width:auto;max-width:170px"><option value="">Alle schijven</option>${S.disks.map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select></div>
+    <div class="list" id="fcl"><div style="padding:8px;color:var(--dim)">Typ minstens 2 letters.</div></div>
+    <div class="actions">${inMacApp() ? `<button class="btn" id="fcFinder" style="margin-right:auto">Kies in Finder…</button>` : ''}<button class="btn" onclick="closeModal()">Annuleren</button></div></div>`);
+  if($('#fcFinder')) $('#fcFinder').onclick = () => { closeModal(); appPost({cmd: 'pickFolder', side}); };
+  let t = null, seq = 0;
+  const go = async () => {
+    const q = $('#fcq').value.trim(), d = $('#fcd').value, my = ++seq;
+    if(q.length < 2){ $('#fcl').innerHTML = '<div style="padding:8px;color:var(--dim)">Typ minstens 2 letters.</div>'; return; }
+    const r = await api(`/api/search?q=${encodeURIComponent(q)}&kind=folder${d ? '&disk=' + d : ''}`);
+    if(my !== seq || !r) return;
+    $('#fcl').innerHTML = r.results.length ? r.results.slice(0, 200).map(x => `<div class="lrow" data-id="${x.id}"><span><b>${esc(x.name)}</b><small>${esc(x.disk_name)} · ${esc(x.path)}</small></span></div>`).join('')
+      : '<div style="padding:8px;color:var(--dim)">Geen mappen gevonden.</div>';
+    $('#fcl').querySelectorAll('[data-id]').forEach(el => el.onclick = () => {
+      closeModal();
+      if(!S.cmp) S.cmp = {a: null, b: null, r: null, filter: 'all', sel: new Set()};
+      S.cmp[side] = +el.dataset.id;
+      if(S.cmp.a && S.cmp.b) runCompare(); else { renderCompare(); pickFolder(side === 'a' ? 'b' : 'a'); }
+    });
+  };
+  $('#fcq').oninput = () => { clearTimeout(t); t = setTimeout(go, 250); };
+  $('#fcd').onchange = go;
+  $('#fcq').focus();
+}
+// boom van één kant: alleen de bestanden die aan die kant staan, mappen erbij gemaakt
+function fcTree(rows, side){
+  const root = {name: '', dir: true, kids: [], map: new Map(), rels: [], miss: 0, missSize: 0, diff: 0};
+  const other = side === 'a' ? 'only_a' : 'only_b';
+  for(const x of rows){
+    const f = x[side]; if(!f) continue;
+    const parts = x.rel.split('/');
+    let n = root;
+    for(let i = 0; i < parts.length - 1; i++){
+      let d = n.map.get(parts[i]);
+      if(!d){ d = {name: parts[i], dir: true, kids: [], map: new Map(), rels: [], miss: 0, missSize: 0, diff: 0}; n.map.set(parts[i], d); n.kids.push(d); }
+      n = d;
+    }
+    const leaf = {name: parts[parts.length - 1], dir: false, rel: x.rel, id: f.id, size: f.size, miss: x.st === other ? 1 : 0, diff: x.st === 'diff' ? 1 : 0};
+    n.kids.push(leaf);
+  }
+  const walk = n => {
+    for(const k of n.kids){
+      if(k.dir){ walk(k); n.miss += k.miss; n.missSize += k.missSize; n.diff += k.diff; n.rels.push(...k.rels); }
+      else { if(k.miss){ n.miss++; n.missSize += k.size || 0; n.rels.push(k.rel); } if(k.diff) n.diff++; }
+    }
+    n.kids.sort((a, b) => (b.dir - a.dir) || a.name.localeCompare(b.name, 'nl', {numeric: true}));
+  };
+  walk(root);
+  return root;
+}
+// zelfde opmaak als "Toon" bij Dubbel; rood = ontbreekt aan de andere kant (aan te vinken), geel = andere grootte
+// De Mac-app geeft de map terug die in Finder gekozen werd
+async function fcFromFinder(side, disks, path){
+  const r = await api(`/api/entry_at?disk=${encodeURIComponent(disks.join('|'))}&path=${encodeURIComponent(path)}`);
+  if(!r || !r.id){
+    modal(`<h2>Map niet in de catalogus</h2><p><b>${esc(path || '/')}</b> op ${esc(disks[0] || 'deze Mac')} staat (nog) niet in de catalogus. Lees de schijf eerst in, of kies een andere map.</p>
+      <div class="actions"><button class="btn" onclick="closeModal()">Sluiten</button><button class="btn primary" onclick="closeModal();appPost({cmd:'pickFolder', side:'${side}'})">Andere map kiezen…</button></div>`);
+    return;
+  }
+  if(!S.cmp) S.cmp = {a: null, b: null, r: null, filter: 'all', sel: new Set()};
+  S.cmp[side] = r.id;
+  if(!$('#v-pairs').classList.contains('on')){ document.querySelectorAll('#tabs .tab').forEach(t => t.classList.toggle('on', t.dataset.v === 'pairs')); show('pairs'); }
+  if(S.cmp.a && S.cmp.b) runCompare(); else { renderCompare(); pickFolder(side === 'a' ? 'b' : 'a'); }
+}
+function fcSearchName(side){ S.fcSearch = true; pickFolder(side); }
+function fcRenderTree(el, node){
+  const c = S.cmp;
+  if(!node.kids.length){ el.innerHTML = '<div style="color:var(--dim)">Lege map</div>'; return; }
+  const frag = document.createDocumentFragment();
+  for(const k of node.kids.slice(0, 3000)){
+    const row = document.createElement('div');
+    const cls = k.dir ? (k.miss ? 'miss' : k.diff ? 'diff' : 'okd') : (k.miss ? 'miss' : k.diff ? 'diff' : '');
+    row.className = 'tn ' + cls + (k.dir ? ' dir' : '');
+    const open = k.dir && (k.miss > 0 || k.diff > 0);
+    const info = k.dir ? (k.miss ? `${num(k.miss)} ontbreken` : k.diff ? `${num(k.diff)} verschillen` : '') : (k.diff ? 'andere grootte · ' : '') + fmtBytes(k.size);
+    const box = k.miss ? `<input type="checkbox" class="fcx">` : '<span class="fcx0"></span>';
+    row.innerHTML = `${box}<span class="tw">${k.dir ? (open ? '▾' : '▸') : ''}</span><span class="ic">${k.dir ? ICONS.folder : ''}</span><span class="nm" title="${esc(k.name)}">${esc(k.name)}</span><span class="s">${info}</span>`;
+    frag.appendChild(row);
+    const cb = row.querySelector('input.fcx');
+    if(cb){
+      const rels = k.dir ? k.rels : [k.rel];
+      c.boxes.push({el: cb, rels});
+      cb.onclick = ev => ev.stopPropagation();
+      cb.onchange = () => { rels.forEach(r => cb.checked ? c.sel.add(r) : c.sel.delete(r)); fcSync(); fcActions(); };
+    }
+    if(k.dir){
+      const kids = document.createElement('div');
+      kids.className = 'tkids';
+      kids.hidden = !open;
+      if(open) fcRenderTree(kids, k);
+      row.onclick = ev => {
+        ev.stopPropagation();
+        if(kids.hidden && !kids.childNodes.length){ fcRenderTree(kids, k); fcSync(); }
+        kids.hidden = !kids.hidden;
+        row.querySelector('.tw').textContent = kids.hidden ? '▸' : '▾';
+      };
+      frag.appendChild(kids);
+    } else if(k.id){
+      row.style.cursor = 'pointer';
+      row.title = 'Toon in map';
+      row.onclick = ev => { ev.stopPropagation(); reveal(k.id); };
+    }
+  }
+  if(node.kids.length > 3000){
+    const more = document.createElement('div'); more.style.color = 'var(--dim)';
+    more.textContent = `… en nog ${num(node.kids.length - 3000)} items`;
+    frag.appendChild(more);
+  }
+  el.innerHTML = '';
+  el.appendChild(frag);
+}
+function fcSync(){
+  const c = S.cmp; if(!c) return;
+  c.boxes = c.boxes.filter(b => b.el.isConnected);
+  for(const b of c.boxes){
+    const n = b.rels.filter(r => c.sel.has(r)).length;
+    b.el.checked = n > 0 && n === b.rels.length;
+    b.el.indeterminate = n > 0 && n < b.rels.length;
+  }
+}
+function renderCompare(){
+  const c = S.cmp; if(!c) return;
+  const r = c.r && !c.r.error ? c.r : null;
+  c.boxes = [];
+  const head = (k, tree) => {
+    const x = r ? r[k] : null;
+    const all = tree && tree.miss ? `<button class="btn fcall" data-all="${k}" title="Alles aan- of uitvinken wat aan de andere kant ontbreekt">${tree.rels.every(x => c.sel.has(x)) ? 'Alles uitvinken' : 'Alles aanvinken'}</button>` : '';
+    return `<div class="ch fch"><span>${x ? `${esc(x.disk_name)}${x.kind ? ' · ' + KIND(x.kind) : ''} · ${esc(x.path)}` : c[k] ? 'laden…' : 'Nog geen map gekozen'}</span>
+      ${all}${inMacApp() ? `<button class="btn fcpick" onclick="fcSearchName('${k}')" title="Ook mappen op schijven die niet aangesloten zijn">Zoek op naam</button>` : ''}<button class="btn fcpick ${c[k] ? '' : 'primary'}" data-pick="${k}">${c[k] ? 'Andere map…' : 'Kies een map…'}</button></div>`;
+  };
+  let html = `<div class="dtop"><div><h2>Twee mappen vergelijken</h2>
+      <p>Bestand per bestand, op plek in de map, naam en grootte. Er wordt nooit iets overschreven of gewist.</p></div>
+      <div style="display:flex;gap:6px;white-space:nowrap;flex:none"><button class="btn" id="fcSwap" title="Links en rechts omwisselen">Wisselen</button><button class="btn" id="fcBack">Terug naar Dubbel</button></div></div>`;
+  let L = null, R = null;
+  if(c.busy) html += '<div class="dblock"><div style="color:var(--muted)">Vergelijken…</div></div>';
+  else if(c.r && c.r.error) html += '<div class="warnbox">Kon niet vergelijken. Zijn beide nog mappen in de catalogus?</div>';
+  if(r){
+    L = fcTree(r.rows, 'a'); R = fcTree(r.rows, 'b');
+    const n = r.count, z = r.size, diffs = n.only_a + n.only_b + n.diff;
+    const parts = [];
+    if(n.only_a) parts.push(`<b>${nfiles(n.only_a)} (${fmtBytes(z.only_a)})</b> ${n.only_a === 1 ? 'ontbreekt' : 'ontbreken'} rechts`);
+    if(n.only_b) parts.push(`<b>${nfiles(n.only_b)} (${fmtBytes(z.only_b)})</b> ${n.only_b === 1 ? 'ontbreekt' : 'ontbreken'} links`);
+    if(n.diff) parts.push(`<b>${num(n.diff)}</b> met dezelfde naam maar een andere grootte (geel)`);
+    html += `<div class="dblock"><div class="ctot ${diffs ? 'warnbox' : 'okbox'}">${diffs
+        ? parts.join(' · ') + `. ${nfiles(n.same)} staan op beide plaatsen.`
+        : `De twee mappen zijn gelijk: ${nfiles(n.same)} (${fmtBytes(z.same)}) staan op beide plaatsen.`}${r.truncated ? ' (Zeer grote map: alleen de eerste 60.000 bestanden vergeleken.)' : ''}</div>
+      <div class="cmpg"><div>${head('a', L)}<div class="ctl"></div></div><div>${head('b', R)}<div class="ctr"></div></div></div>
+      ${diffs ? '<div class="fc-act" id="fcAct"></div>' : ''}</div>`;
+  } else if(!c.busy){
+    html += `<div class="dblock"><div class="cmpg"><div>${head('a')}</div><div>${head('b')}</div></div></div>`;
+  }
+  $('#pairs').innerHTML = html;
+  if(r){ fcRenderTree($('#pairs .ctl'), L); fcRenderTree($('#pairs .ctr'), R); fcSync(); }
+  $('#fcBack').onclick = loadPairs;
+  $('#fcSwap').onclick = () => { [c.a, c.b] = [c.b, c.a]; if(c.a && c.b) runCompare(); else renderCompare(); };
+  $('#pairs').querySelectorAll('[data-pick]').forEach(b => b.onclick = () => pickFolder(b.dataset.pick));
+  $('#pairs').querySelectorAll('[data-all]').forEach(b => b.onclick = () => {
+    const st = b.dataset.all === 'a' ? 'only_a' : 'only_b';
+    const list = r.rows.filter(x => x.st === st);
+    const on = list.every(x => c.sel.has(x.rel));
+    list.forEach(x => on ? c.sel.delete(x.rel) : c.sel.add(x.rel));
+    b.textContent = on ? 'Alles aanvinken' : 'Alles uitvinken';
+    fcSync(); fcActions();
+  });
+  if($('#fcAct')) fcActions();
+}
+function fcActions(){
+  const c = S.cmp, r = c && c.r; const el = $('#fcAct'); if(!el || !r || !r.rows) return;
+  const pick = st => r.rows.filter(x => x.st === st && c.sel.has(x.rel));
+  const toB = pick('only_a'), toA = pick('only_b');
+  const sum = l => l.reduce((t, x) => t + ((x.a || x.b).size || 0), 0);
+  const app = inMacApp();
+  const okA = app && diskMounted(r.a.disk_name), okB = app && diskMounted(r.b.disk_name);
+  const missing = [!okA ? r.a.disk_name : null, !okB ? r.b.disk_name : null].filter(Boolean);
+  const hint = !app ? 'Overzetten kan in de Mac-app, met beide schijven aangesloten.'
+    : missing.length ? `Sluit ${missing.map(esc).join(' en ')} aan op deze Mac om over te zetten.`
+    : 'Wordt gekopieerd en gecontroleerd (xxHash64), naar dezelfde plek in de andere map.';
+  el.innerHTML = `<span class="info">${toB.length + toA.length ? `${nfiles(toB.length + toA.length)} aangevinkt. ` : 'Vink aan wat moet worden overgezet. '}${hint}</span>
+    <button class="btn primary" id="fcToB" ${toB.length && okA && okB ? '' : 'disabled'}>${toB.length ? `${nfiles(toB.length)} (${fmtBytes(sum(toB))})` : 'Niets'} naar rechts</button>
+    <button class="btn primary" id="fcToA" ${toA.length && okA && okB ? '' : 'disabled'}>${toA.length ? `${nfiles(toA.length)} (${fmtBytes(sum(toA))})` : 'Niets'} naar links</button>`;
+  const send = (list, from, to) => {
+    const base = from.path.replace(/\/+$/, '');
+    appPost({cmd: 'offload', disk: from.disk_name,
+             items: list.map(x => ({path: base + '/' + x.rel, is_dir: false, mtime: (x.a || x.b).mtime || 0})),
+             target: {type: 'tree', disk: to.disk_name, src_root: from.path, dst_root: to.path, name: to.name || to.disk_name}});
+    el.querySelector('.info').textContent = `Bezig met overzetten naar ${to.disk_name}. Klik daarna op Opnieuw vergelijken.`;
+    if(!$('#fcAgain')){ const b = document.createElement('button'); b.className = 'btn'; b.id = 'fcAgain'; b.textContent = 'Opnieuw vergelijken'; b.onclick = runCompare; el.appendChild(b); }
+  };
+  $('#fcToB').onclick = () => send(toB, r.a, r.b);
+  $('#fcToA').onclick = () => send(toA, r.b, r.a);
 }
 function selectBlock(b){
   $('#pairs').querySelectorAll('.dblock').forEach(x => x.classList.toggle('sel', x === b));
@@ -1730,7 +2284,9 @@ function dubbelBlock(it){
     });
     st = lines.join('') || '<div class="dst g">Alles staat op de HDD</div>';
   }
-  return `<div class="dblock" data-n="${esc(it.name_lc)}"><div class="dh">${esc(it.name)}<span class="dt">${fmtIso(it.pdate)}</span></div>${rows}${st}</div>`;
+  const ids = it.copies.filter(c => c.entry_id).map(c => c.entry_id);
+  const fc = ids.length >= 2 ? `<button class="btn" data-fc="${ids[0]},${ids[1]}" style="padding:2px 9px;margin-left:10px;font-weight:400;font-size:11.5px" title="De twee mappen bestand per bestand vergelijken">Vergelijk</button>` : '';
+  return `<div class="dblock" data-n="${esc(it.name_lc)}"><div class="dh">${esc(it.name)}${fc}<span class="dt">${fmtIso(it.pdate)}</span></div>${rows}${st}</div>`;
 }
 // "Toon": de map op de SSD/Mac links, de HDD-map rechts. Rood = staat nog niet op de HDD.
 async function toggleCompare(btn){
@@ -1832,6 +2388,8 @@ async function doSearch(){
   const q = $('#q').value.trim();
   if(!q){ show(S.view); if(S.view === 'browse' && !S.disk) welcome(); else setM('main'); return; }
   const r = await api(`/api/search?q=${encodeURIComponent(q)}`);
+  const hidden = new Set(((await api('/api/disks')) || []).filter(d => otherMac(d)).map(d => d.name));
+  if(hidden.size){ const n0 = r.results.length; r.results = r.results.filter(e => !hidden.has(e.disk_name)); r.total -= n0 - r.results.length; }
   show('search');
   setM('main');
   const el = $('#results');
@@ -2103,6 +2661,20 @@ const THUMB_VID = new Set(['mp4','mov','m4v','mts','m2ts','mkv','webm','avi']);
 const extOf = n => n.includes('.') ? n.split('.').pop().toLowerCase() : '';
 // tonen: alles waar de Mac-app een miniatuur van kan maken
 const THUMB_MAC = new Set(['mxf','braw','r3d','crm','insv','psd','psb','nrw','gpr','srw','pef','hif','insp','360']);
+// Beeldje: van de catalogus, of live van het bestand zelf als de schijf aan deze Mac hangt (de Mac zelf altijd).
+// Bij de Mac eerst live (daar worden geen beeldjes bewaard); bij andere schijven eerst de catalogus, live als reserve.
+function thumbAttrs(e, disk, size){
+  const stored = 'api/thumb?id=' + e.id;
+  const dn = disk && disk.name;
+  const live = inMacApp() && dn && diskMounted(dn) && e.path ? `fsthumb://t/?disk=${encodeURIComponent(dn)}&path=${encodeURIComponent(e.path)}&s=${size}` : null;
+  const first = live && disk.kind === 'intern' ? live : stored;
+  const fb = first === live ? null : live;
+  return `src="${esc(first)}"${fb ? ` data-fb="${esc(fb)}"` : ''} onerror="thumbErr(this)"`;
+}
+function thumbErr(img){
+  const fb = img.dataset.fb;
+  if(fb){ delete img.dataset.fb; img.src = fb; } else img.remove();
+}
 const thumbable = n => { const x = extOf(n); return THUMB_IMG.has(x) || THUMB_RAW.has(x) || THUMB_VID.has(x) || THUMB_MAC.has(x); };
 // maken in de browser: alleen de lichte formaten, de rest doet de Mac-app
 const THUMB_WEB = new Set(['mp4','mov','jpg','jpeg','png']);
@@ -2796,7 +3368,9 @@ document.addEventListener('keydown', async ev => {
 // Teaminstellingen staan in de catalogus zelf (Home Assistant, server of deze Mac) en gelden voor iedereen die erop werkt.
 S.team = null;
 async function loadTeam(){
+  const had = !!(S.team && S.team.share_macs);
   try{ S.team = await api('/api/team'); }catch(e){ S.team = null; }
+  if(!!(S.team && S.team.share_macs) !== had) loadDisks();
   if(S.team && S.team.configured && inAppShell()) appPost({cmd: 'team', team: S.team});
   return S.team;
 }
@@ -2841,16 +3415,16 @@ function obInit(path, extra){
     mac: p.mac || '',
     mode: 'alone', url: '', teamName: '', offline: true,
     autoIndex: p.autoIndex !== false, autoCard: p.autoCard !== false,
-    date_format: t.date_format || 'yymmdd', sep: t.sep || '_', keep_years: t.keep_years || 0,
+    date_format: t.date_format || 'yymmdd', sep: t.sep || '_', keep_years: t.keep_years || 0, share_macs: !!t.share_macs,
     templates: JSON.parse(JSON.stringify(t.templates || TEAM_DEF.templates)),
     probe: null, found: null,
   }, extra || {});
 }
 function obSteps(){
-  if(OB.path === 'edit') return ['names', 'folders'];
+  if(OB.path === 'edit') return ['names', 'folders', 'macs'];
   if(OB.path === 'join') return ['start', 'find', 'who', 'joinSum'];
-  if(!OB.app) return ['start', 'who', 'names', 'folders', 'done'];
-  return ['start', 'who', 'where', 'names', 'folders', 'personal', 'done'];
+  if(!OB.app) return ['start', 'who', 'names', 'folders', 'macs', 'done'];
+  return ['start', 'who', 'where', 'names', 'folders', 'macs', 'personal', 'done'];
 }
 function obShow(path, extra){
   obInit(path || 'new', extra);
@@ -2988,7 +3562,15 @@ const OB_STEP = {
       <p class="sub">Deze mappen maakt Free Space aan bij een nieuw project. Een submap typ je met een schuine streep, bv. <code>02_MEDIA/VIDEO</code>.
       Zet een soort uit als je ze niet gebruikt, of voeg een eigen soort toe.</p>
       <div class="ob-tpl">${tplKeys(OB.templates).map(box).join('')}<button class="ob-newkind" id="obNewKind">+ Eigen soort</button></div>
-      <div class="ob-msg" id="obMsg"></div>` + obNav(OB.path === 'edit' ? 'Bewaren' : 'Verder');
+      <div class="ob-msg" id="obMsg"></div>` + obNav('Verder');
+  },
+  macs(){
+    return `<h2>Macs in deze catalogus</h2>
+      <p class="sub">Je eigen Mac zie je altijd in de app, live. Hier kies je of Macs ook ingelezen worden, zodat je ze op andere toestellen
+      (bv. in Home Assistant of op je telefoon) kan doorzoeken.</p>
+      <label class="ob-tog"><input type="checkbox" id="obShareMacs" ${OB.share_macs ? 'checked' : ''}><div><b>Macs inlezen en overal tonen</b>
+      <span>Handig als je alleen werkt. In een team laat je dit best uit: dan ziet niemand de Mac van een collega.</span></div></label>`
+      + obNav(OB.path === 'edit' ? 'Bewaren' : 'Verder');
   },
   keep(){
     const opts = [[0, 'Geen'], [1, '1 jaar'], [2, '2 jaar'], [3, '3 jaar'], [5, '5 jaar']];
@@ -3121,9 +3703,11 @@ const OB_WIRE = {
         if(t.media && !t.folders.includes(t.media)) t.media = '';
         if(!(k in TPL_NAMES) && !t.label){ obMsg('Geef elke eigen soort een naam, of haal ze weg met het kruisje.', 'err'); return; }
       }
-      if(OB.path === 'edit') return obSaveEdit();
       obGo(1);
     };
+  },
+  macs(){
+    $('#obNext').onclick = () => { OB.share_macs = $('#obShareMacs').checked; OB.path === 'edit' ? obSaveEdit() : obGo(1); };
   },
   keep(){
     document.querySelectorAll('[data-keep]').forEach(b => b.onclick = () => {
@@ -3222,7 +3806,7 @@ function obPickResult(r){
 
 function obTeamSettings(){
   return {configured: true, team_name: OB.mode === 'team' ? (OB.teamName || 'Team') : '', date_format: OB.date_format, sep: OB.sep,
-          templates: OB.templates};
+          templates: OB.templates, share_macs: !!OB.share_macs};
 }
 async function obFinish(skipped){
   if(!OB) return;
@@ -3252,6 +3836,7 @@ async function obSaveEdit(){
   catch(e){ return; }
   if(inAppShell()) appPost({cmd: 'team', team: S.team});
   obClose();
+  loadDisks();
 }
 
 // ---------------------------------------------------------------- start

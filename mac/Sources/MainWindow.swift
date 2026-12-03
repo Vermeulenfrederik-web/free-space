@@ -25,6 +25,7 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
     private var haUp: Bool? = nil
 
     enum Mode { case none, connecting, online, local, unreachable }
+    static let liveThumbs = LiveThumbHandler()
 
     init() {
         let cfg = WKWebViewConfiguration()
@@ -50,6 +51,7 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
         """
         ucc.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         cfg.userContentController = ucc
+        cfg.setURLSchemeHandler(MainWindowController.liveThumbs, forURLScheme: "fsthumb")   // beeldjes live van het bestand
         web = WKWebView(frame: .zero, configuration: cfg)
         web.customUserAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Schijfcatalogus-app/\(appVersion)"
         if #available(macOS 13.3, *) { web.isInspectable = true }
@@ -399,7 +401,7 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
         // kaarten: naam van de map onder /Volumes (twee Canon-kaarten: EOS_DIGITAL en EOS_DIGITAL 1)
         let nameOf = { (u: URL) in cards.contains(u) ? u.lastPathComponent : Jobs.volumeName(u) }
         var names = vols.map(nameOf)
-        if let mac = Prefs.macName { names.append(mac) }        // deze Mac zelf is altijd "aangesloten"
+        names.append(Prefs.macShownName)                    // deze Mac zelf is altijd "aangesloten"
         let infos: [[String: Any]] = vols.map { u in
             let v = try? u.resourceValues(forKeys: [.volumeTotalCapacityKey])
             return ["name": nameOf(u), "free": Jobs.freeSpace(u) ?? 0, "total": v?.volumeTotalCapacity ?? 0]
@@ -411,7 +413,7 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
             return s
         }
         lastThumbs = js(ThumbJobs.shared.pageState())
-        var prefs: [String: Any] = ["first": !Prefs.welcomed, "user": Prefs.userName ?? "", "mac": Prefs.macName ?? "",
+        var prefs: [String: Any] = ["first": !Prefs.welcomed, "user": Prefs.userName ?? "", "mac": Prefs.macShownName, "macLive": true,
                                     "autoIndex": Prefs.autoIndex, "autoCard": Prefs.autoCard]
         if let t = Prefs.pendingTeam { prefs["pendingTeam"] = t }
         if let j = pendingJoin { prefs["join"] = j }          // de pagina meldt obJoinSeen als ze het heeft
@@ -453,8 +455,77 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
             }
             if let cmd = dict["cmd"] as? String, cmd.hasPrefix("ob") || cmd == "team" { Welcome.handle(cmd, dict, window: self); return }
             if dict["cmd"] as? String == "netSearch" { searchAddress(); return }
+            if dict["cmd"] as? String == "liveList" { liveList(dict["req"] as? Int ?? 0, dict["path"] as? String ?? "/"); return }
+            if dict["cmd"] as? String == "pickFolder" { pickCompareFolder(dict["side"] as? String ?? "a"); return }
             if dict["cmd"] as? String == "useAddress", let u = dict["url"] as? String { useAddress(u); return }
             if dict["cmd"] as? String == "context" { showContextMenu(dict) } else { Offload.shared.handle(dict) }
+        }
+    }
+
+    // MARK: de Mac zelf live tonen (zonder inlezen in de catalogus)
+
+    /// Inhoud van een map op deze Mac, rechtstreeks van de schijf. "/" = de mappen die je meestal gebruikt.
+    private func liveList(_ req: Int, _ path: String) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let fm = FileManager.default
+            let home = fm.homeDirectoryForCurrentUser.standardizedFileURL
+            let clean = path.split(separator: "/").filter { $0 != ".." && $0 != "." }.joined(separator: "/")
+            var urls: [URL] = []
+            if clean.isEmpty {
+                urls = ["Desktop", "Documents", "Downloads", "Movies", "Pictures"].map { home.appendingPathComponent($0) }
+                    .filter { fm.fileExists(atPath: $0.path) }
+            } else {
+                let dir = home.appendingPathComponent(clean, isDirectory: true)
+                urls = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey],
+                                                    options: [.skipsHiddenFiles])) ?? []
+            }
+            var out: [[String: Any]] = []
+            for u in urls.prefix(5000) {
+                let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey])
+                let isDir = v?.isDirectory == true && v?.isPackage != true
+                let rel = "/" + String(u.standardizedFileURL.path.dropFirst(home.path.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                var e: [String: Any] = ["name": u.lastPathComponent, "path": rel, "is_dir": isDir ? 1 : 0,
+                                        "size": v?.fileSize ?? 0, "mtime": v?.contentModificationDate?.timeIntervalSince1970 ?? 0]
+                if isDir {
+                    e["child_count"] = ((try? fm.contentsOfDirectory(atPath: u.path)) ?? []).filter { !$0.hasPrefix(".") }.count
+                }
+                out.append(e)
+            }
+            let data = (try? JSONSerialization.data(withJSONObject: out)) ?? Data("[]".utf8)
+            let js = String(data: data, encoding: .utf8) ?? "[]"
+            DispatchQueue.main.async { self.runJS("if(window.liveListDone) liveListDone(\(req), \(js));") }
+        }
+    }
+
+    // MARK: map kiezen in Finder (twee mappen vergelijken)
+
+    private func pickCompareFolder(_ side: String) {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true
+        p.canChooseFiles = false
+        p.allowsMultipleSelection = false
+        p.prompt = "Kiezen"
+        p.message = side == "a" ? "Kies de linker map om te vergelijken" : "Kies de rechter map om te vergelijken"
+        if let last = UserDefaults.standard.string(forKey: "lastCompareDir") { p.directoryURL = URL(fileURLWithPath: last) }
+        NSApp.activate(ignoringOtherApps: true)
+        guard p.runModal() == .OK, let u = p.url?.standardizedFileURL else { return }
+        UserDefaults.standard.set(u.deletingLastPathComponent().path, forKey: "lastCompareDir")
+        var disks: [String] = []
+        var path = ""
+        if let root = Offload.volumeRoot(u) {
+            // schijf of kaart: in de catalogus heet ze naar het volume (een kaart soms naar de map onder /Volumes)
+            disks = [Jobs.volumeName(root), root.lastPathComponent]
+            path = String(u.path.dropFirst(root.standardizedFileURL.path.count))
+        } else {
+            let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+            if u.path.hasPrefix(home), let mac = Prefs.macName {
+                disks = [mac]
+                path = String(u.path.dropFirst(home.count))
+            }
+        }
+        let payload: [String: Any] = ["side": side, "disks": disks, "path": path.isEmpty ? "/" : path]
+        if let d = try? JSONSerialization.data(withJSONObject: payload), let js = String(data: d, encoding: .utf8) {
+            runJS("(function(o){ fcFromFinder(o.side, o.disks, o.path); })(\(js));")
         }
     }
 
@@ -481,7 +552,8 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
         if n == 1, let it = (msg["items"] as? [[String: Any]])?.first, it["is_dir"] as? Bool == true || (it["is_dir"] as? Int) == 1 {
             add("Naam wijzigen…", #selector(ctxRename))
         }
-        add("Kopiëren (plakken in Finder)", #selector(ctxCopy))
+        add("Kopiëren", #selector(ctxCopy))
+        add("Plakken", #selector(ctxJS(_:)), "pasteHere()")
         menu.addItem(.separator())
         add("Toevoegen aan bestaand project…", #selector(ctxJS(_:)), "selToProject()")
         add("Nieuw project…", #selector(ctxJS(_:)), "selNewProject()")
@@ -597,7 +669,7 @@ final class MainWindowController: NSWindowController, WKNavigationDelegate, WKUI
         guard CatalogStore.shared.selectedID == id else { return }
         if mode == .local {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                self.web.evaluateJavaScript("if(window.loadDisks) loadDisks();", completionHandler: nil)
+                self.web.evaluateJavaScript("if(window.loadDisks) loadDisks(); if(window.refreshColsKeep) refreshColsKeep();", completionHandler: nil)
             }
             return
         }

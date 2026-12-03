@@ -9,13 +9,30 @@ Free Space is een gratis catalogus van al je schijven, SD-kaarten en projecten. 
 ## Wat het doet
 
 - **Alles terugvinden.** Elke schijf, kaart en map in één catalogus. Zoeken op naam, bladeren in kolommen zoals in de Finder.
-- **SD- en CF-kaarten veilig binnenhalen.** Steek een kaart in, kies "Nieuw project", en de bestanden worden gekopieerd en gecontroleerd met een controlegetal (MD5), met een MHL-rapport erbij. Je ziet per bestand of het al ergens anders staat.
+- **SD- en CF-kaarten veilig binnenhalen.** Steek een kaart in, kies "Nieuw project", en de bestanden worden gekopieerd en gecontroleerd met een controlegetal (xxHash64, zoals Silverstack en ShotPut). De controlegetallen staan in de catalogus, niet tussen je beelden; een MHL-rapport maak je op vraag. Je ziet per bestand of het al ergens anders staat. Met één vinkje gaat er meteen een backup naar een tweede schijf.
+- **Slepen, kopiëren en plakken** tussen schijven en mappen, altijd gecontroleerd. Met Cmd verplaats je.
+- **Twee mappen vergelijken** en wat ontbreekt overzetten, ook als een van de schijven in de kast ligt.
+- **Melding op je telefoon** via Home Assistant als het kopiëren klaar is.
 - **Sterren uit de camera.** Foto's die je in de camera een rating gaf (zoals Lightroom ze leest), kan je filteren bij het binnenhalen.
-- **Miniaturen**, ook van RAW-foto's en ProRes (via de Mac).
+- **Miniaturen** in de lijst en groot rechts, ook van RAW-foto's en ProRes (via de Mac). Van je Mac en aangesloten schijven live van het bestand.
 - **Dubbels vinden**, **waar past een project?**, **bijna volle schijven**, **bewaartermijn per project**, favorieten en tags.
 - **Werkt offline.** De Mac-app houdt een kopie bij en geeft wijzigingen door zodra er weer verbinding is.
 
-Alles wat Free Space kan en hoe je het gebruikt, staat in de **[Handleiding](HANDLEIDING.md)**.
+Alles wat Free Space kan en hoe je het gebruikt, staat in de **[Handleiding](HANDLEIDING.md)**. Wat er per versie veranderd is, staat in **[CHANGELOG.md](CHANGELOG.md)**.
+
+## Waarom xxHash64 om te controleren
+
+Kopiëren met de Finder leest de kopie achteraf niet terug. Gaat er onderweg iets mis (een haperende kaartlezer, een slechte kabel, een rot plekje op de schijf), dan merk je dat pas in de montage. Free Space leest daarom elke kopie opnieuw van de schijf en vergelijkt ze met het origineel aan de hand van een controlegetal. Pas als dat klopt, krijgt het bestand zijn echte naam.
+
+Als controlegetal gebruiken we **xxHash64**, niet MD5:
+
+- **Sneller bij grote bestanden.** MD5 haalt op een Mac grofweg een halve tot 1 GB per seconde. Bij grote bestanden van een snelle kaart, zoals RED-clips van een CFexpress-kaart, wordt de berekening dan de rem. xxHash64 is vele keren sneller, zodat de kaart en de schijf de snelheid bepalen.
+- **Even betrouwbaar** om kopieerfouten te vinden. Dat MD5 "gekraakt" is, gaat over beveiliging, niet over het vinden van fouten bij het kopiëren.
+- **De standaard op de set.** Silverstack, ShotPut Pro en OffShoot (Hedge) gebruiken het ook. Een MHL-rapport uit Free Space kunnen die programma's lezen.
+
+De controlegetallen bewaart Free Space in de catalogus, net als de miniaturen. Er komen dus geen extra bestanden tussen je beelden. Bij elk bestand zie je rechts wanneer het gecontroleerd is. Moet je beelden met een MHL-rapport bezorgen, bv. aan een klant of montagehuis, dan klik je rechts bij de map op **MHL-rapport maken**. Wie toch bij elke kopie een .mhl-bestand wil, zet dat aan in het menu.
+
+Daarnaast leest en schrijft Free Space tegelijk: terwijl een stuk weggeschreven wordt, wordt het volgende al gelezen.
 
 ## Alleen of met je team
 
@@ -115,13 +132,20 @@ Free Space is a free catalogue of all your drives, SD cards and projects. Search
 ## Features
 
 - **Find everything.** Every drive, card and folder in one catalogue. Search by name, browse in Finder-style columns.
-- **Safe card offload.** Insert a card, choose "New project", and files are copied and verified with a checksum (MD5), including an MHL report. You see per file whether it already exists elsewhere.
+- **Safe card offload.** Insert a card, choose "New project", and files are copied and verified with a checksum (xxHash64, like Silverstack and ShotPut). Checksums are kept in the catalogue, not between your footage; an MHL report is made on request. You see per file whether it already exists elsewhere. One checkbox adds a backup to a second drive.
+- **Drag, copy and paste** between drives and folders, always verified. Hold Cmd to move.
+- **Compare two folders** and copy what is missing, even when one of the drives is on the shelf.
+- **Notification on your phone** via Home Assistant when copying is done.
 - **In-camera ratings.** Filter on the star ratings you gave in camera (as Lightroom reads them) while offloading.
-- **Thumbnails**, including RAW photos and ProRes (via the Mac).
+- **Thumbnails** in the list and large on the right, including RAW photos and ProRes (via the Mac). Live from the file for your Mac and connected drives.
 - **Find duplicates**, **where does a project fit?**, **nearly full drives**, **retention per project**, favourites and tags.
 - **Works offline.** The Mac app keeps a copy and syncs changes when you are back online.
 
-A full user guide (in Dutch) is in **[HANDLEIDING.md](HANDLEIDING.md)**.
+A full user guide (in Dutch) is in **[HANDLEIDING.md](HANDLEIDING.md)**. What changed per version is in **[CHANGELOG.md](CHANGELOG.md)** (Dutch).
+
+## Why xxHash64
+
+Copying in the Finder never reads the copy back. Free Space re-reads every copy from the drive and compares it with the original using a checksum; only then does the file get its real name. We use **xxHash64** instead of MD5: MD5 manages roughly 0.5 to 1 GB per second on a Mac, which becomes the bottleneck with large files from fast cards (RED clips on CFexpress, for example). xxHash64 is many times faster, just as reliable for catching copy errors, and the standard in Silverstack, ShotPut Pro and OffShoot (Hedge), which can read an MHL report from Free Space. Reading and writing also happen at the same time. Checksums are stored in the catalogue (like thumbnails), so no extra files end up next to your footage; click **MHL-rapport maken** on a folder when you need a report for a client.
 
 ## Solo or with your team
 

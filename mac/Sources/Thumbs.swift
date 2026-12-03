@@ -80,6 +80,10 @@ final class ThumbJobs {
         let store = CatalogStore.shared
         var cat: Catalog? = nil
         if let id = Prefs.disk(name)?.catalogID { cat = store.catalogs.first { $0.id == id } }
+        // de Mac zelf (bv. "MacBook Pro · Documenten"): de catalogus waarin deze Mac bijgehouden wordt
+        if cat == nil, let mac = Prefs.macName, name == mac || name.hasPrefix(mac + " · "), let id = Prefs.macCatalogID {
+            cat = store.catalogs.first { $0.id == id }
+        }
         if cat == nil { cat = DispatchQueue.main.sync { store.selected } }
         guard let c = cat else { return (nil, []) }
         var up: [URL] = []

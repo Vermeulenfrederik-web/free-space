@@ -333,6 +333,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         ot.state = Prefs.offlineThumbs ? .on : .off
         ot.toolTip = "Uit: miniaturen van Home Assistant worden niet op deze Mac bewaard. Dat spaart plaats; zonder verbinding zie je dan geen miniaturen."
         menu.addItem(ot)
+        let mh = NSMenuItem(title: "MHL-bestand bij elke kopie", action: #selector(toggleMhl), keyEquivalent: "")
+        mh.target = self
+        mh.state = Prefs.mhlAlways ? .on : .off
+        mh.toolTip = "Uit: de controlegetallen staan in de catalogus, er komt niets extra tussen je beelden. Een MHL-rapport maak je dan op vraag, rechts bij een map."
+        menu.addItem(mh)
+        let nt = NSMenuItem(title: Prefs.haNotify == "off" ? "Melding op je telefoon: uit…" : "Melding op je telefoon…", action: #selector(chooseNotify), keyEquivalent: "")
+        nt.target = self
+        nt.toolTip = "Naar welke telefoon Home Assistant een melding stuurt. Aanzetten doe je per keer met het vinkje in het kopieervenster."
+        menu.addItem(nt)
         let daily = NSMenuItem(title: "Mac dagelijks bijwerken", action: #selector(toggleDaily), keyEquivalent: "")
         daily.target = self
         daily.state = Prefs.macDaily ? .on : .off
@@ -353,6 +362,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             it.state = Prefs.macCatalogID == c.id ? .on : .off
             macSub.addItem(it)
         }
+        let off = NSMenuItem(title: "Niet inlezen (alleen live tonen)", action: #selector(setMacCatalog(_:)), keyEquivalent: "")
+        off.target = self
+        off.representedObject = "off"
+        off.state = Prefs.macIndexOff ? .on : .off
+        off.toolTip = "Je Mac komt in geen enkele catalogus (bv. niet in die van het team). In Free Space zie je hem toch, live van de schijf."
+        macSub.addItem(off)
         macItem.submenu = macSub
         menu.addItem(macItem)
         menu.addItem(withTitle: "Mapstructuren voor projecten…", action: #selector(teamSettings), keyEquivalent: "").target = self
@@ -469,6 +484,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Prefs.setDisk(a[0], DiskPref(catalogID: cid, mode: a[1], thumbs: Prefs.disk(a[0])?.thumbs))
         DiskWatcher.shared.refresh()
     }
+    /// Kiezen naar welke telefoon Home Assistant een melding stuurt (de notify-diensten van Home Assistant).
+    @objc private func chooseNotify() {
+        guard let c = CatalogStore.shared.selected, !c.isLocalOnly, let base = c.baseURL else {
+            let a = NSAlert(); a.messageText = "Geen Home Assistant"; a.informativeText = "Meldingen gaan via Home Assistant. Kies eerst een catalogus die op Home Assistant staat."; a.runModal()
+            return
+        }
+        DispatchQueue.global().async {
+            let r = try? API.get(base, "api/notify_services", timeout: 8)
+            DispatchQueue.main.async {
+                let list = (r?["services"] as? [String]) ?? []
+                guard r?["available"] as? Bool == true, !list.isEmpty else {
+                    let a = NSAlert()
+                    a.messageText = "Home Assistant kan nog geen meldingen sturen"
+                    a.informativeText = r == nil ? "\(c.name) is nu niet bereikbaar." :
+                        "Werk de Free Space add-on bij, en installeer de Home Assistant-app op je telefoon (dan verschijnt daar een melding)."
+                    a.runModal()
+                    return
+                }
+                // automatisch: de persoon in Home Assistant met dezelfde naam als de gebruiker hier
+                let user = Prefs.userName ?? ""
+                let persons = (r?["persons"] as? [String: String]) ?? [:]
+                let norm = { (x: String) in x.lowercased().filter { $0.isLetter || $0.isNumber } }
+                let auto = persons.first { norm($0.key) == norm(user) }
+                    ?? persons.first { norm($0.key.split(separator: " ").first.map(String.init) ?? "") == norm(user.split(separator: " ").first.map(String.init) ?? "") }
+                let pop = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 340, height: 26))
+                pop.addItem(withTitle: auto != nil ? "Automatisch: \(auto!.key) (\(auto!.value))" : "Automatisch: \(user.isEmpty ? "geen gebruiker gekozen" : user + " niet gevonden in Home Assistant")")
+                pop.addItem(withTitle: "Geen melding")
+                pop.addItems(withTitles: list)
+                switch Prefs.haNotify {
+                case "auto": pop.selectItem(at: 0)
+                case "off": pop.selectItem(at: 1)
+                default: if list.contains(Prefs.haNotify) { pop.selectItem(withTitle: Prefs.haNotify) }
+                }
+                let a = NSAlert()
+                a.messageText = "Melding op je telefoon"
+                a.informativeText = "Zet in het kopieervenster het vinkje aan, dan stuurt Home Assistant een melding naar wie het kopiëren gestart heeft als het (met de backup) klaar is. Automatisch = de persoon in Home Assistant met dezelfde naam als de gebruiker in Free Space (\(user.isEmpty ? "nog niet gekozen" : user))."
+                a.accessoryView = pop
+                a.addButton(withTitle: "Bewaren")
+                a.addButton(withTitle: "Annuleren")
+                guard a.runModal() == .alertFirstButtonReturn else { return }
+                let pick = pop.indexOfSelectedItem == 0 ? "auto" : pop.indexOfSelectedItem == 1 ? "off" : (pop.titleOfSelectedItem ?? "auto")
+                Prefs.haNotify = pick
+                appLog("Melding op telefoon: \(pick)")
+                if pick != "off" { HANotify.send("Free Space", "Meldingen staan aan voor \(user.isEmpty ? (Prefs.macName ?? "deze Mac") : user).") }
+            }
+        }
+    }
+
+    @objc private func toggleMhl() {
+        Prefs.mhlAlways.toggle()
+        appLog("MHL-bestand bij elke kopie: \(Prefs.mhlAlways)")
+    }
+
     @objc private func setDiskCatalog(_ sender: NSMenuItem) {
         guard let a = sender.representedObject as? [String], a.count == 2 else { return }
         let p = Prefs.disk(a[0])
@@ -478,6 +546,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc private func setMacCatalog(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String { Prefs.macCatalogID = id }
+        appLog("Deze Mac bijhouden in: \(Prefs.macCatalogID ?? "?")")
+        main.pushMounted()
     }
 
     /// Naam van deze Mac kiezen uit de Macs die al in de catalogus staan (zo komt dezelfde Mac er niet twee keer in).
@@ -725,7 +795,7 @@ enum CatalogEditor {
         let name = NSTextField(string: c.name)
         name.placeholderString = "bv. Thuis"
         let url = NSTextField(string: c.url)
-        url.placeholderString = "http://homeassistant.local:8099"
+        url.placeholderString = "http://192.168.1.200:8099"
         let keep = NSButton(checkboxWithTitle: "Op deze Mac werken, ook zonder verbinding (wijzigingen worden later doorgegeven)", target: nil, action: nil)
         keep.state = c.keepLocal ? .on : .off
         for f in [name, url] { f.frame.size.width = 340 }

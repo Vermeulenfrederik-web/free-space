@@ -117,6 +117,10 @@ CREATE TABLE IF NOT EXISTS team_settings(
 CREATE TABLE IF NOT EXISTS catalog_meta(
   key TEXT PRIMARY KEY, value TEXT
 );
+CREATE TABLE IF NOT EXISTS file_hashes(
+  disk TEXT, path TEXT, size INTEGER, mtime REAL, hash TEXT, algo TEXT, verified REAL, by TEXT,
+  PRIMARY KEY(disk, path)
+);
 """
 
 _db_lock = threading.Lock()
@@ -669,6 +673,7 @@ TEAM_DEFAULTS = {
         "foto": {"folders": ["00_FOTO_EXPORTS", "01_LR_CATALOG", "02_RAW_FOTOS"], "media": "02_RAW_FOTOS"},
     },
     "keep_years": 0,                   # 0 = geen standaard bewaartermijn
+    "share_macs": False,               # Macs inlezen en voor iedereen tonen (alleen werken); uit = alleen live in de app
 }
 
 
@@ -685,6 +690,64 @@ def catalog_id(con):
         return con.execute("SELECT value FROM catalog_meta WHERE key='id'").fetchone()[0]
     except sqlite3.Error:
         return ""          # alleen-lezen kopie zonder vaste naam
+
+
+# ---------------------------------------------------------------- controlegetallen (in plaats van .mhl-bestanden)
+
+def save_hashes(con, disk, items, algo="xxhash64be", by=""):
+    """Na een gecontroleerde kopie: per bestand het controlegetal bewaren (schijf + pad)."""
+    now = time.time()
+    n = 0
+    for it in items or []:
+        path = "/" + (it.get("path") or "").strip("/")
+        h = (it.get("hash") or "").strip().lower()
+        if not h or path == "/":
+            continue
+        con.execute("INSERT OR REPLACE INTO file_hashes(disk, path, size, mtime, hash, algo, verified, by) VALUES (?,?,?,?,?,?,?,?)",
+                    (disk, path, int(it.get("size") or 0), float(it.get("mtime") or 0), h, algo, float(it.get("verified") or now), by))
+        n += 1
+    con.commit()
+    return n
+
+
+def get_hash(con, disk, path):
+    r = con.execute("SELECT * FROM file_hashes WHERE disk=? AND path=?", (disk, "/" + path.strip("/"))).fetchone()
+    return dict(r) if r else None
+
+
+def hashes_under(con, disk, path, limit=200000):
+    p = "/" + path.strip("/")
+    if p == "/":
+        rows = con.execute("SELECT * FROM file_hashes WHERE disk=? ORDER BY path LIMIT ?", (disk, limit)).fetchall()
+    else:
+        lo, hi = _folder_range(p)
+        rows = con.execute("SELECT * FROM file_hashes WHERE disk=? AND path>=? AND path<? ORDER BY path LIMIT ?",
+                           (disk, lo, hi, limit)).fetchall()
+    return [dict(r) for r in rows]
+
+
+def mhl_xml(con, disk, path, tool="Free Space"):
+    """Een MHL-rapport (versie 1.1, zoals Silverstack en ShotPut) voor alles wat onder deze map gecontroleerd is."""
+    import datetime as _dt
+    from xml.sax.saxutils import escape
+    rows = hashes_under(con, disk, path)
+    if not rows:
+        return None, 0
+    iso = lambda t: _dt.datetime.utcfromtimestamp(t or 0).strftime("%Y-%m-%dT%H:%M:%SZ")
+    base = "/" + path.strip("/")
+    cut = 1 if base == "/" else len(base) + 1
+    first = min(r["verified"] or 0 for r in rows)
+    last = max(r["verified"] or 0 for r in rows)
+    x = ['<?xml version="1.0" encoding="UTF-8"?>', '<hashlist version="1.1">', '  <creatorinfo>',
+         f'    <name>{escape(rows[-1]["by"] or "")}</name>', f'    <tool>{escape(tool)}</tool>',
+         f'    <startdate>{iso(first)}</startdate>', f'    <finishdate>{iso(last)}</finishdate>', '  </creatorinfo>']
+    for r in rows:
+        x += ['  <hash>', f'    <file>{escape(r["path"][cut:])}</file>', f'    <size>{r["size"]}</size>',
+              f'    <lastmodificationdate>{iso(r["mtime"])}</lastmodificationdate>',
+              f'    <{r["algo"] or "xxhash64be"}>{escape(r["hash"])}</{r["algo"] or "xxhash64be"}>',
+              f'    <hashdate>{iso(r["verified"])}</hashdate>', '  </hash>']
+    x.append('</hashlist>')
+    return "\n".join(x) + "\n", len(rows)
 
 
 def get_team(con):
@@ -708,6 +771,11 @@ def get_team(con):
     return out
 
 
+def macs_allowed(con):
+    """Mogen Macs in deze catalogus ingelezen worden? (instelling "Macs inlezen en overal tonen")"""
+    return bool(get_team(con).get("share_macs"))
+
+
 def set_team(con, settings, by=""):
     allowed = set(TEAM_DEFAULTS)
     now = time.time()
@@ -719,6 +787,8 @@ def set_team(con, settings, by=""):
                 continue
             if k == "sep" and v not in ("_", " ", " - ", "-"):
                 continue
+            if k == "share_macs":
+                v = bool(v)
             if k == "keep_years":
                 v = max(0, min(50, int(v or 0)))
             con.execute("INSERT OR REPLACE INTO team_settings(key, value, updated, by) VALUES (?,?,?,?)",
@@ -1459,6 +1529,46 @@ def dubbel_compare(con, name_lc, disk_id, limit=20000):
     return {"src": {"disk_name": src["disk_name"], "kind": src["kind"], "path": src["path"]},
             "tgt": {"disk_name": tgt["disk_name"], "kind": tgt["kind"], "path": tgt["path"]} if tgt else None,
             "left": left, "right": right, "truncated": len(left) >= limit or len(right) >= limit}
+
+
+def folder_compare(con, a_id, b_id, limit=60000, full=False):
+    """Twee willekeurige mappen vergelijken op relatief pad: wat staat alleen links, alleen rechts,
+    of op beide plaatsen maar met een andere grootte. Mappen zelf worden niet vergeleken, alleen bestanden."""
+    def info(eid):
+        r = con.execute("SELECT e.id, e.disk_id, e.path, e.name, e.is_dir, d.name AS disk_name, d.kind "
+                        "FROM entries e JOIN disks d ON d.id=e.disk_id WHERE e.id=?", (eid,)).fetchone()
+        return dict(r) if r and r["is_dir"] else None
+    a, b = info(a_id), info(b_id)
+    if not a or not b:
+        return None
+
+    def files(x):
+        p = x["path"].rstrip("/")             # de hoofdmap van een schijf heet "/"
+        lo, hi = _folder_range(p)
+        n0 = len(p) + 2
+        rows = con.execute("SELECT id, substr(path, ?) AS rel, size, mtime FROM entries "
+                           "WHERE disk_id=? AND path>=? AND path<? AND is_dir=0 ORDER BY path LIMIT ?",
+                           (n0, x["disk_id"], lo, hi, limit + 1)).fetchall()
+        return {r["rel"].lower(): dict(r) for r in rows}, len(rows) > limit
+    fa, ta = files(a)
+    fb, tb = files(b)
+    rows = []
+    count = {"same": 0, "only_a": 0, "only_b": 0, "diff": 0}
+    size = {"same": 0, "only_a": 0, "only_b": 0, "diff": 0}
+    for k in sorted(set(fa) | set(fb)):
+        x, y = fa.get(k), fb.get(k)
+        if x and y:
+            st = "same" if x["size"] == y["size"] else "diff"
+        else:
+            st = "only_a" if x else "only_b"
+        count[st] += 1
+        size[st] += (x or y)["size"] or 0
+        if st != "same" or full:
+            rows.append({"rel": (x or y)["rel"], "st": st,
+                         "a": {"id": x["id"], "size": x["size"], "mtime": x["mtime"]} if x else None,
+                         "b": {"id": y["id"], "size": y["size"], "mtime": y["mtime"]} if y else None})
+    side = lambda x: {"id": x["id"], "disk_name": x["disk_name"], "kind": x["kind"], "path": x["path"], "name": x["name"]}
+    return {"a": side(a), "b": side(b), "count": count, "size": size, "rows": rows, "truncated": ta or tb}
 
 
 # ---------------------------------------------------------------- kaart controleren (Mac-app)

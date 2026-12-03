@@ -35,6 +35,19 @@ enum Prefs {
         set { d.set(newValue, forKey: "autoCard") }
     }
 
+    /// Bij elke kopie ook een .mhl-bestand in de map zetten (standaard uit: de controlegetallen staan in de catalogus).
+    static var mhlAlways: Bool {
+        get { d.bool(forKey: "mhlAlways") }
+        set { d.set(newValue, forKey: "mhlAlways") }
+    }
+
+    /// Melding via Home Assistant als kopiëren klaar is. "auto" = naar de telefoon van de persoon in Home Assistant
+    /// met dezelfde naam als de gebruiker hier; "off" = geen; of een vaste notify-dienst. Per Mac.
+    static var haNotify: String {
+        get { d.string(forKey: "haNotify") ?? "auto" }
+        set { d.set(newValue, forKey: "haNotify") }
+    }
+
     /// Miniaturen ook in de kopie op deze Mac bewaren (dan zie je ze ook zonder verbinding). Uit = plaats sparen.
     static var offlineThumbs: Bool {
         get { d.object(forKey: "offlineThumbs") as? Bool ?? true }
@@ -63,6 +76,10 @@ enum Prefs {
         get { d.string(forKey: "macName") }
         set { d.set(newValue, forKey: "macName") }
     }
+    /// De naam waarmee deze Mac in Free Space verschijnt (ook als er nog geen gekozen is).
+    static var macShownName: String { macName ?? Host.current().localizedName ?? "Deze Mac" }
+    /// De Mac niet inlezen in een catalogus: alleen live tonen (bv. in een team).
+    static var macIndexOff: Bool { macCatalogID == "off" }
     static var macCatalogID: String? {
         get { d.string(forKey: "macCatalogID") }
         set { d.set(newValue, forKey: "macCatalogID") }

@@ -88,3 +88,25 @@ enum API {
         return try post(base, "api/upload_finish", ["token": token], timeout: 900)
     }
 }
+
+/// Melding naar de telefoon via Home Assistant (de Free Space add-on geeft ze door aan de notify-dienst).
+enum HANotify {
+    /// Kan er een melding gestuurd worden? Alleen bij een catalogus op Home Assistant (niet bij "alleen op deze Mac").
+    static var possible: Bool {
+        guard Prefs.haNotify != "off", let c = CatalogStore.shared.selected else { return false }
+        return !c.isLocalOnly && c.baseURL != nil
+    }
+
+    static func send(_ title: String, _ message: String) {
+        let svc = Prefs.haNotify
+        guard svc != "off", let c = CatalogStore.shared.selected, !c.isLocalOnly, let base = c.baseURL else { return }
+        let user = Prefs.userName ?? ""
+        DispatchQueue.global(qos: .utility).async {
+            do {
+                _ = try API.post(base, "api/notify", ["service": svc, "user": user, "title": title, "message": message], timeout: 10)
+            } catch {
+                appLog("Melding via Home Assistant mislukt: \(error)")
+            }
+        }
+    }
+}

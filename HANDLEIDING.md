@@ -80,18 +80,21 @@ Steek een kaart in en Free Space toont ze meteen, in kolommen per map en met een
 - **Cmd+A** selecteert alle bestanden die het filter toont.
 - **Spatiebalk:** grote voorvertoning zoals in de Finder. Blader met de pijltjes.
 
-**Kopiëren** (knoppen rechts, of rechtsklik)
+**Kopiëren** (knoppen rechts, rechtsklik, slepen, of Cmd+C en Cmd+V)
 - **Nieuw project…:** maakt een projectmap met de datum van de opnames (bv. `260927_Klant`) en je eigen mapindeling, en kopieert de bestanden in de juiste map.
 - **Toevoegen aan bestaand project…:** kies een project uit de catalogus.
 - **Plaats kiezen…:** kopieer naar een map naar keuze.
 - Eigen bestemmingen, zoals "Vakantiefoto's", met een submap per opnamedag.
+- **Backup op een tweede schijf:** vink dit aan bij Nieuw project of Toevoegen aan project en kies de schijf. Eerst gaat alles naar het project, daarna in dezelfde mappen naar de backup-schijf, vanaf de eerste kopie. De kaart mag er dan al uit. De backup wordt ook gecontroleerd.
 
 **Veilig kopiëren**
-- Elk bestand wordt gecontroleerd met een controlegetal (MD5). Pas als dat klopt, krijgt het zijn echte naam.
-- Er komt een **MHL-rapport** in de projectmap, met de controlegetallen van alle bestanden.
+- Elk bestand wordt tijdens het kopiëren gehasht en daarna opnieuw van de schijf gelezen en vergeleken met een controlegetal (xxHash64, de standaard van Silverstack en ShotPut). Pas als dat klopt, krijgt het zijn echte naam. Waarom xxHash64 en niet MD5: dat is vele keren sneller bij grote bestanden, zoals RED-clips, en even betrouwbaar (zie de [README](README.md#waarom-xxhash64-om-te-controleren)).
+- De **controlegetallen** gaan naar de catalogus, net als de miniaturen. Er komen dus geen extra bestanden tussen je beelden. Rechts bij een bestand zie je wanneer en door wie het gecontroleerd is.
+- **MHL-rapport op vraag:** rechts bij een map, **MHL-rapport maken**. Dan komt er een .mhl-bestand in die map, bv. om mee te geven aan een klant of montagehuis. Wil je bij elke kopie een .mhl-bestand, zet dan in het menu **MHL-bestand bij elke kopie** aan.
 - Bestanden die er al staan, worden overgeslagen. Bij een andere versie met dezelfde naam komt er een extra map, zodat er nooit iets overschreven wordt.
 - RED-mappen (`.RDC`) blijven heel.
-- Een venster toont de voortgang. Meteen na het kopiëren krijgen de bestanden op de kaart hun bolletje.
+- Een venster toont de voortgang: hoeveel er gekopieerd is, de snelheid, de resterende tijd en de laatste gecontroleerde bestanden. Meteen na het kopiëren krijgen de bestanden op de kaart hun bolletje, en de kopieën verschijnen met het label "nieuw".
+- **Melding op je telefoon:** vink in het kopieervenster "Melding op mijn telefoon" aan. Home Assistant stuurt dan een melding als het klaar is, naar de persoon met dezelfde naam als de gebruiker in Free Space. Welke telefoon dat is, zie en kies je in het menu bij **Melding op je telefoon…**. Dit werkt alleen met een catalogus op Home Assistant.
 
 **Na het uitwerpen** verdwijnt de kaart uit Free Space. Je ziet dus nooit bestanden van een kaart die er niet in zit. De sterren en miniaturen blijven bewaard bij de kopieën.
 
@@ -101,7 +104,20 @@ Steek een kaart in en Free Space toont ze meteen, in kolommen per map en met een
 - **Bladeren** in kolommen. Sleep de lijn tussen twee kolommen om ze breder te maken. Dubbelklik op de lijn om ze passend te maken.
 - **Rechts** zie je bij een bestand op welke andere schijven het nog staat (zelfde naam en grootte).
 - **Toon wat al gebackupt is** (bij een SSD of je Mac): toont met een bolletje of een bestand ook op een HDD staat.
-- **Rechtsklik** op een bestand of map: Toon in Finder, Kopiëren, Naam wijzigen (alleen als de schijf aangesloten is).
+- **Beeldjes en datum** staan in de lijst, zoals in de Finder. Van je Mac en van aangesloten schijven komen de beeldjes live van het bestand.
+- **Rechtsklik** op een bestand of map: Toon in Finder, Kopiëren, Plakken, Naam wijzigen (alleen als de schijf aangesloten is).
+
+**Slepen, kopiëren en plakken** (in de Mac-app)
+- Sleep bestanden of mappen naar een map, naar de lege ruimte in een kolom (dan komen ze in de map van die kolom), of naar een schijf in de zijbalk.
+- Gewoon slepen kopieert, gecontroleerd met xxHash64. Met **Cmd** verplaats je: op dezelfde schijf meteen, naar een andere schijf eerst kopiëren en controleren, daarna gaan de originelen naar de prullenbak.
+- **Cmd+C** kopieert de selectie, **Cmd+V** plakt in de map die open staat. Je kan ook plakken wat je in de Finder kopieerde, en omgekeerd.
+- Hangt een schijf niet aan de Mac, dan vraagt een venster om ze aan te sluiten. Daarna gaat het vanzelf verder.
+- Er wordt nooit iets overschreven.
+
+**Twee mappen vergelijken** (tabblad Dubbel)
+- Klik op **Twee mappen vergelijken**, op **Vergelijk** bij een project, of op **Vergelijk met een andere map…** rechts bij een map. Kies de mappen in de Finder, of zoek op naam (ook voor schijven in de kast).
+- De twee mappen staan naast elkaar: rood ontbreekt aan de andere kant, geel heeft dezelfde naam maar een andere grootte.
+- Wat ontbreekt, staat aangevinkt. Vink uit wat niet mee moet en klik op **… naar rechts** of **… naar links**. Daarvoor moeten beide schijven aangesloten zijn.
 
 ## 6. Projecten
 
@@ -113,7 +129,7 @@ Free Space herkent projectmappen aan de datum vooraan: `260927_Klant`, `20260927
   - **Bewaren:** onbeperkt, of 3 maanden tot 5 jaar.
   - **Favoriet** (ster) en **tags**, zoals "klant" of "familie". Filter op tags bovenaan de lijst.
 - **Verwijderd:** projecten die van al je schijven verdwenen zijn, met de datum. Na een jaar worden ze vergeten.
-- **Mapindeling** voor nieuwe projecten stel je in via het menu **Mapstructuren voor projecten…**, apart voor video en foto.
+- **Mapindeling** voor nieuwe projecten stel je in via het menu **Mapstructuren voor projecten…** of **Teaminstellingen**: apart voor video en foto. Je kan Video of Foto uitzetten, en eigen soorten toevoegen (bv. Audio of Drone) met hun eigen mappen.
 - **Hernoem je een projectmap** via rechtsklik in Free Space, dan gaan de bewaartermijn, favoriet en tags mee.
 
 ## 7. Miniaturen
@@ -124,6 +140,8 @@ Free Space herkent projectmappen aan de datum vooraan: `260927_Klant`, `20260927
 - **Starten:** het groene knopje naast een aangesloten schijf, of **Miniaturen maken** rechts. Het knopje toont hoe ver het is. Een grijs vinkje betekent dat alles klaar is.
 - Alleen bestanden zonder miniatuur worden gemaakt, dus een tweede keer gaat snel.
 - Miniaturen zijn klein (ongeveer 15 KB) en gaan naar de catalogus, zodat collega's ze ook zien.
+- Bij een kaart verschijnen de eerste beeldjes al na een paar seconden.
+- Van je Mac worden geen miniaturen bewaard: die toont de Mac-app live van het bestand, net als bij een schijf die aangesloten is maar nog geen miniatuur heeft.
 
 ## 8. Plaats en opruimen
 
@@ -143,6 +161,8 @@ Op de startpagina:
 Later aanpassen: menu **Free Space › Teaminstellingen** (Cmd + ,), of onderaan de webpagina op **Instellingen**. Opnieuw beginnen kan via **Free Space › Welkomstscherm opnieuw tonen**.
 
 **Teaminstellingen** staan in de catalogus zelf, dus op Home Assistant of de server. Verandert iemand de mapstructuur, dan krijgt iedereen die automatisch.
+
+**Macs in de catalogus.** Bij Teaminstellingen staat **Macs inlezen en overal tonen**, standaard uit. Zo ziet in een team niemand de Mac van een collega. Je eigen Mac zie je wel, live in de app onder "Intern · eigen Mac": bladeren, beeldjes, slepen en plakken werken gewoon, maar hij telt niet mee bij zoeken. Werk je alleen en wil je je Mac ook op je telefoon of in Home Assistant doorzoeken, zet het dan aan. Een catalogus die alleen op je Mac staat, leest je Mac altijd in.
 
 **Een collega uitnodigen:** menu **Free Space › Collega uitnodigen**. Er staat dan een bericht met een link en het adres op je klembord, klaar om te plakken in een mail of bericht.
 
@@ -168,14 +188,16 @@ In het menu van Free Space (menubalk):
 - **Deze Mac:** naam en catalogus.
 - **Mapstructuren voor projecten.** In een team geldt dit voor iedereen.
 - **Eigen bestemmingen** voor het kopiëren van kaarten.
-- Per aangesloten schijf: automatisch inlezen en miniaturen.
+- Per aangesloten schijf: automatisch inlezen, miniaturen en bij welke catalogus ze hoort.
+- **Melding op je telefoon:** naar welke telefoon Home Assistant de melding stuurt.
+- **Logboek tonen** (menu Free Space): handig als er iets niet lukt.
 
 **Bijwerken:** Free Space kijkt elke dag of er een nieuwe versie op GitHub staat en vraagt dan of je wil bijwerken. Zelf kijken kan via **Free Space › Zoeken naar updates**. Je catalogi en instellingen blijven staan. De Home Assistant-add-on werk je bij via Home Assistant zelf (Instellingen › Add-ons).
 
 ## 11. Veelgestelde vragen
 
 **Wijzigt Free Space iets op mijn schijven?**
-Nee. Inlezen en miniaturen maken lezen alleen. Free Space schrijft alleen als jij kopieert, een map hernoemt of een projectmap laat maken.
+Nee. Inlezen en miniaturen maken lezen alleen. Free Space schrijft alleen als jij kopieert, plakt, sleept, een map hernoemt of een projectmap laat maken. Verplaatsen naar een andere schijf zet de originelen pas in de prullenbak als de kopie gecontroleerd is.
 
 **Hoe lang duurt inlezen?**
 Een SSD of HDD met 100.000 bestanden: meestal een paar minuten. Videogegevens lezen kost het meeste tijd.
@@ -187,6 +209,9 @@ Een SSD of HDD met 100.000 bestanden: meestal een paar minuten. Videogegevens le
 
 **Werkt het op Windows?**
 Ja, via de webpagina. Start `FreeSpace.exe` en lees schijven in via de browser (Chrome of Edge). Kaarten binnenhalen met controlegetallen en miniaturen van RAW-bestanden kunnen voorlopig alleen met de Mac-app.
+
+**Wat zijn die .mhl-bestanden, en mogen ze weg?**
+Dat is het verslag van een gecontroleerde kopie, met per bestand het controlegetal. Je mag ze weggooien: de controle gebeurde al tijdens het kopiëren, en Free Space bewaart de controlegetallen ook in de catalogus. Standaard maakt Free Space ze alleen nog als je erom vraagt.
 
 **Is het gratis?**
 Ja. Free Space is vrije software onder de GPL-3.0.

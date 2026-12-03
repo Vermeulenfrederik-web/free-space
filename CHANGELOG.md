@@ -1,0 +1,72 @@
+# Wat er veranderd is
+
+## 1.1.0
+
+Een grote update rond kopiëren: sneller, met een backup naar een tweede schijf, slepen en plakken, en een melding op je telefoon. Daarnaast twee mappen vergelijken, eigen soorten projecten en beeldjes in de lijst.
+
+### Kopiëren en controleren
+
+- **xxHash64 in plaats van MD5.** Elk bestand wordt nog altijd na het kopiëren opnieuw van de schijf gelezen en vergeleken, maar het controlegetal is nu xxHash64.
+  - **Waarom:** MD5 haalt op een Mac grofweg een halve tot 1 GB per seconde. Bij grote bestanden van een snelle kaart, zoals RED-clips van een CFexpress-kaart, werd de berekening de rem in plaats van de schijf. xxHash64 is vele keren sneller en even betrouwbaar om kopieerfouten te vinden.
+  - Het is ook de standaard in Silverstack, ShotPut Pro en OffShoot (Hedge). Het MHL-rapport vermeldt het op dezelfde manier, zodat die programma's het kunnen lezen.
+- **Geen .mhl-bestanden meer tussen je beelden.** De controlegetallen gaan naar de catalogus, net als de miniaturen. Rechts bij een bestand zie je wanneer en door wie het gecontroleerd is. Een MHL-rapport maak je op vraag, rechts bij een map (bv. voor een klant). Wie het toch bij elke kopie wil, zet "MHL-bestand bij elke kopie" aan in het menu.
+- **Lezen en schrijven tegelijk.** Terwijl een stuk weggeschreven wordt, leest de app al het volgende. Het controlegetal van het origineel wordt onderweg berekend.
+- **Nieuw kopieervenster:**
+  - één totaalbalk met percentage;
+  - gekopieerd, aantal bestanden, snelheid (uitgemiddeld, zodat ze niet springt) en resterende tijd;
+  - van waar naar waar;
+  - het bestand dat bezig is;
+  - de laatste drie gecontroleerde bestanden met hun controlegetal.
+- **Backup naar een tweede schijf** (vinkje bij Nieuw project en Toevoegen aan project). Eerst gaat alles naar het project, daarna in dezelfde mappen naar de backup-schijf, vanaf de eerste kopie. De kaart mag er dan al uit. De backup wordt ook gecontroleerd en krijgt een eigen MHL-rapport.
+- **Melding op je telefoon** via Home Assistant als het klaar is. Dit is een vinkje in het kopieervenster, standaard uit. De melding gaat naar de persoon in Home Assistant met dezelfde naam als de gebruiker in Free Space.
+
+### Slepen, kopiëren en plakken
+
+- **Slepen** naar een map, naar de lege ruimte in een kolom, of naar een schijf in de zijbalk.
+  - Gewoon slepen kopieert, gecontroleerd.
+  - Met **Cmd** verplaats je. Op dezelfde schijf gaat dat meteen. Naar een andere schijf wordt eerst alles gekopieerd en gecontroleerd, en daarna gaan de originelen naar de prullenbak.
+- **Cmd+C en Cmd+V** in Free Space, ook met bestanden die in Finder gekopieerd zijn.
+- **Schijf niet aangesloten?** Een venster vraagt om ze aan te sluiten, en gaat dan vanzelf verder.
+
+### Twee mappen vergelijken (tabblad Dubbel)
+
+- Kies twee mappen in Finder of zoek ze op naam. Dat werkt ook voor schijven in de kast.
+- De twee mappen staan als bomen naast elkaar: rood ontbreekt aan de andere kant, geel heeft een andere grootte.
+- Wat ontbreekt, staat standaard aangevinkt. Vink uit wat niet mee moet, en zet de rest over naar links of rechts.
+
+### Bladeren
+
+- **Beeldjes in de lijst**, zoals in Finder, en de **datum** naast elk bestand.
+- **Live beeldjes** van de Mac zelf en van aangesloten schijven, rechtstreeks van het bestand. Ze worden niet bewaard.
+- **Net gekopieerde bestanden** verschijnen meteen, met het label "nieuw", tot de schijf opnieuw ingelezen is.
+- Bij een kaart verschijnen de beeldjes al terwijl de rest nog gemaakt wordt.
+
+### Projecten en team
+
+- **Eigen soorten projecten**: Video en Foto kan je uitzetten, en je kan eigen soorten toevoegen (bv. Audio of Drone) met hun eigen mappen.
+- Het welkomstscherm heeft een **sluitknop** (ook Esc).
+- De **naam van de catalogus** gaat mee naar Home Assistant: collega's zien bij aansluiten de echte naam.
+- In het menu zie je bij elke aangesloten schijf **bij welke catalogus ze hoort**, en kan je dat aanpassen.
+- **Logboek tonen** in het menu Free Space, op elke Mac.
+- **Macs in een team:** nieuwe teaminstelling **Macs inlezen en overal tonen**, standaard uit.
+  - Uit: er wordt geen enkele Mac in de catalogus op Home Assistant ingelezen. Je eigen Mac zie je wel live in de app onder "Intern · eigen Mac", om te bladeren, te slepen en te plakken. De Mac van een collega zie je nergens.
+  - Aan: handig als je alleen werkt. Je Mac wordt ingelezen en je ziet hem ook in Home Assistant en op andere toestellen.
+  - Werkte je al alleen met Home Assistant en wil je je Mac daar blijven zien? Zet de instelling dan één keer aan via Teaminstellingen.
+  - In het menu bij Deze Mac kan je ook kiezen voor **Niet inlezen (alleen live tonen)**.
+
+### Opgelost
+
+- Vrije plaats op externe schijven en kaarten werd soms als 0 getoond ("vol" of "te weinig plaats").
+- Shift-klik onderaan een lange lijst sprong terug naar boven.
+- Na opnieuw inlezen toonden open kolommen soms de oude inhoud.
+- Een catalogus die al schijven heeft, toonde na een update het welkomstscherm.
+- Schijven die de catalogus al kent, worden automatisch ingelezen, ook als ze al aan de Mac hingen bij het opstarten.
+- De app wacht langer op een trage Home Assistant voor ze "offline" zegt.
+
+### Home Assistant-add-on
+
+- De add-on krijgt toegang tot Home Assistant (`homeassistant_api`) om meldingen te sturen. Home Assistant kan bij de update vragen om dat goed te keuren.
+
+## 1.0.2
+
+- Eerste versie op GitHub met welkomstscherm, aansluiten bij een team, automatisch zoeken van Home Assistant en de updateknop.

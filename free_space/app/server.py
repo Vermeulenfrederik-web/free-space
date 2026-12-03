@@ -25,7 +25,7 @@ from urllib.parse import urlparse, parse_qs
 
 import catalog
 
-VERSION = "1.0.2"
+VERSION = "1.1.0"
 PORT = int(os.environ.get("PORT", "8099"))
 # Kopie op een Mac (Mac-app): alleen lezen, alleen bereikbaar op die Mac zelf.
 READONLY = os.environ.get("CATALOG_READONLY") == "1"
@@ -498,6 +498,77 @@ def not_backed(disk_id, limit=2000):
 
 THUMB_DIR = None
 # Kopie op een Mac: waar de echte catalogus staat, en of miniaturen ook op de Mac bewaard worden
+# ---------------------------------------------------------------- meldingen via Home Assistant
+# Als add-on: via de Supervisor (homeassistant_api in config.yaml). Standalone of Docker: HA_URL + HA_TOKEN.
+def ha_api():
+    tok = os.environ.get("SUPERVISOR_TOKEN")
+    if tok:
+        return "http://supervisor/core/api", tok
+    url, tok = (os.environ.get("HA_URL") or "").rstrip("/"), os.environ.get("HA_TOKEN")
+    if url and tok:
+        return url + "/api", tok
+    return None, None
+
+
+def ha_call(method, path, body=None, timeout=8):
+    base, tok = ha_api()
+    if not base:
+        raise RuntimeError("Geen verbinding met Home Assistant ingesteld")
+    req = urllib.request.Request(base + path, method=method,
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"Authorization": "Bearer " + tok, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        raw = r.read()
+        return json.loads(raw) if raw else None
+
+
+def notify_services():
+    if not ha_api()[0]:
+        return {"available": False, "services": [], "persons": {}}
+    try:
+        out = []
+        for d in ha_call("GET", "/services") or []:
+            if d.get("domain") == "notify":
+                out += ["notify." + k for k in (d.get("services") or {}) if k not in ("send_message", "persistent_notification")]
+        return {"available": True, "services": sorted(out), "persons": person_phones(set(out))}
+    except Exception as e:
+        return {"available": False, "services": [], "persons": {}, "error": str(e)}
+
+
+def person_phones(services):
+    """Per persoon in Home Assistant de telefoon (notify.mobile_app_...): via de device trackers van die persoon."""
+    out = {}
+    for st in ha_call("GET", "/states") or []:
+        eid = st.get("entity_id") or ""
+        if not eid.startswith("person."):
+            continue
+        a = st.get("attributes") or {}
+        name = a.get("friendly_name") or eid[7:]
+        for dt in a.get("device_trackers") or []:
+            svc = "notify.mobile_app_" + dt.split(".", 1)[-1]
+            if svc in services:
+                out[name] = svc
+                break
+    return out
+
+
+def phone_for(user):
+    """De telefoon van de gebruiker die in Free Space gekozen is: zelfde naam als een persoon in Home Assistant
+    (hoofdletters en spaties maken niet uit; ook alleen de voornaam mag)."""
+    if not user:
+        return None
+    svcs = set(notify_services().get("services") or [])
+    persons = person_phones(svcs)
+    norm = lambda x: "".join(ch for ch in x.lower() if ch.isalnum())
+    u = norm(user)
+    for name, svc in persons.items():
+        if norm(name) == u:
+            return svc
+    first = norm(user.split()[0])
+    hits = [svc for name, svc in persons.items() if norm(name.split()[0]) == first]
+    return hits[0] if len(hits) == 1 else None
+
+
 REMOTE = (os.environ.get("CATALOG_REMOTE") or "").rstrip("/")
 THUMB_CACHE = os.environ.get("CATALOG_THUMB_CACHE", "1") == "1"
 REMOTE_DOWN = {"until": 0}
@@ -721,6 +792,17 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(wipe_check(int(q["disk"])))
         if p == "/api/folders_status":
             return self.send_json(catalog.folder_status(con, int(q["disk"])))
+        if p == "/api/entry_at":
+            # een map die in Finder gekozen werd: welke map in de catalogus is dat?
+            path = "/" + q.get("path", "").strip("/")
+            for name in [x for x in q.get("disk", "").split("|") if x]:
+                r = con.execute("SELECT e.id FROM entries e JOIN disks d ON d.id=e.disk_id "
+                                "WHERE d.name=? AND e.path=? AND e.is_dir=1 LIMIT 1", (name, path)).fetchone()
+                if r:
+                    return self.send_json({"id": r["id"]})
+            return self.send_json({"id": None})
+        if p == "/api/folder_compare":
+            return self.send_json(catalog.folder_compare(con, int(q["a"]), int(q["b"]), full=q.get("full") == "1"))
         if p == "/api/dubbel_compare":
             return self.send_json(catalog.dubbel_compare(con, q["name"].lower(), int(q["disk"])))
         if p == "/api/dubbel":
@@ -770,6 +852,25 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json([dict(r) for r in rows])
         if p == "/api/team":
             return self.send_json(catalog.get_team(con))
+        if p == "/api/hash":
+            # wanneer en met welk controlegetal dit bestand gecontroleerd is
+            return self.send_json(catalog.get_hash(con, q.get("disk", ""), q.get("path", "")))
+        if p == "/api/hash_count":
+            rows = catalog.hashes_under(con, q.get("disk", ""), q.get("path", "/"))
+            return self.send_json({"n": len(rows)})
+        if p == "/api/mhl":
+            xml, n = catalog.mhl_xml(con, q.get("disk", ""), q.get("path", "/"), "Free Space " + VERSION)
+            if not xml:
+                return self.send_json({"error": "Voor deze map zijn nog geen controlegetallen bewaard."}, 404)
+            data = xml.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/xml; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if p == "/api/notify_services":
+            return self.send_json(notify_services())
         if p == "/api/deletable":
             return self.send_json(deletable())
         if p == "/api/tags":
@@ -835,7 +936,7 @@ class Handler(BaseHTTPRequestHandler):
                  "/api/upload_start")
         if LOCAL:
             ro_ok = ro_ok + ("/api/check", "/api/set_disk", "/api/set_capacity", "/api/delete_disk", "/api/project_forget",
-                             "/api/project_meta", "/api/project_rename", "/api/team")
+                             "/api/project_meta", "/api/project_rename", "/api/team", "/api/notify", "/api/hashes")
         if READONLY and u.path not in ro_ok:
             return self.send_json({"error": "Dit is de kopie op je Mac: hier kan niets gewijzigd worden. "
                                             "Indexeren gaat via de catalogus op Home Assistant."}, 403)
@@ -851,6 +952,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(catalog.check(con, body["info"]))
         # Upload in stukken: start -> chunk (meerdere keren) -> finish
         # Upload in stukken: start -> chunk (meerdere keren) -> finish. Alles gaat via de staging-tabel.
+        if not LOCAL and u.path in ("/api/upload_start", "/api/upload") \
+                and str((body.get("info") or {}).get("uuid") or "").startswith("mac:") and not catalog.macs_allowed(con):
+            # Macs worden hier niet ingelezen (instelling uit): ieder ziet zijn eigen Mac live in de app.
+            return self.send_json({"error": "In deze catalogus worden Macs niet ingelezen. Je eigen Mac zie je live in de app.",
+                                   "mac_skipped": True}, 409)
         if u.path == "/api/upload_start":
             token = uuid.uuid4().hex
             meta = {k: body.get(k) for k in ("info", "user", "decision", "sync", "append", "local_update")}
@@ -952,6 +1058,27 @@ class Handler(BaseHTTPRequestHandler):
                 con.commit()
             GEN["n"] += 1          # zodat de kopie op de Mac dit ook krijgt
             return self.send_json({"ok": True})
+        if u.path == "/api/hashes":
+            # controlegetallen na een gecontroleerde kopie (geen .mhl-bestanden meer op de schijven)
+            if LOCAL:
+                outbox_op(u.path, body)
+            n = catalog.save_hashes(con, body.get("disk") or "", body.get("items") or [], body.get("algo") or "xxhash64be", body.get("by") or "")
+            return self.send_json({"ok": True, "n": n})
+        if u.path == "/api/notify":
+            # melding naar een telefoon via Home Assistant (bv. "backup geslaagd")
+            svc = (body.get("service") or "").strip()
+            try:
+                if not svc or svc == "auto":
+                    svc = phone_for((body.get("user") or "").strip()) or ""
+                    if not svc:
+                        return self.send_json({"error": "Geen telefoon gevonden voor " + (body.get("user") or "?")}, 404)
+                if not svc.startswith("notify.") or "/" in svc:
+                    return self.send_json({"error": "Geen geldige melding"}, 400)
+                ha_call("POST", "/services/notify/" + svc[7:], {"title": str(body.get("title") or "Free Space")[:200],
+                                                                 "message": str(body.get("message") or "")[:2000]})
+                return self.send_json({"ok": True})
+            except Exception as e:
+                return self.send_json({"error": str(e)}, 502)
         if u.path == "/api/team":
             # instellingen voor iedereen in deze catalogus (projectnamen, mapstructuur, bewaartermijn)
             if LOCAL:
